@@ -106,6 +106,12 @@ The GUI has in-browser settings for the scan **mode** (deep by default),
 `localStorage`), and a **theme** picker: Dark, Light, Spring, Autumn, Sky,
 Garden, Green console and Amber console.
 
+A **History** tab lists prior scans run against this server instance (newest
+first, with mode, targets and IIS/finding/KEV counts); selecting one re-renders
+its full results. History is kept in memory (the most recent `50` scans) and is
+exposed by the API: `GET /api/history`, `GET /api/history/item?id=N`, and
+`POST /api/history/clear`.
+
 ### Misc
 | Flag | Meaning |
 |------|---------|

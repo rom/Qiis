@@ -169,7 +169,10 @@ catalogue and participate in correlation exactly like built-ins.
 
 Every format serialises the one `ScanResult` (meta, hosts[].services[],
 summary). `--oA` writes the whole bundle from a single scan. The HTML report and
-the web GUI render from the same JSON the API returns.
+the web GUI render from the same JSON the API returns. The web server also keeps
+the most recent scans (an in-memory, bounded, mutex-guarded ring of
+`ScanResult`s) and exposes them under `/api/history*`, which the GUI's History
+tab lists and re-renders with the same renderer as a live scan.
 
 ## Safety posture
 

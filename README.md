@@ -126,7 +126,8 @@ qiis --mode deep --fail-on kev https://intranet.example.com
 ```bash
 # Browser GUI + JSON API on http://127.0.0.1:8088/
 # In-browser settings for mode (deep by default), behaviour probes and theme
-# (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console).
+# (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console),
+# plus a History tab of prior scans.
 qiis --web
 ```
 

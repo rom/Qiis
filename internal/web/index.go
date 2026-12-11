@@ -80,6 +80,17 @@ th{color:var(--dim);font-size:11px;text-transform:uppercase}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:90px}
 .card .n{font-size:20px;font-weight:700}
 .ev{color:var(--dim);font-size:12px;padding-left:12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tab{background:transparent;color:var(--dim);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;padding:8px 16px;font-weight:600;cursor:pointer}
+.tab.active{background:var(--panel);color:var(--acc)}
+[hidden]{display:none}
+.hist-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:8px;cursor:pointer}
+.hist-row:hover{border-color:var(--acc)}
+.hist-row .when{color:var(--fg);font-weight:600;min-width:150px}
+.hist-row .tgts{color:var(--dim);flex:1;min-width:140px;word-break:break-all}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--dim)}
+.pill.hit{color:var(--ok);border-color:var(--okline)}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}
 </style>
 </head>
 <body>
@@ -102,6 +113,12 @@ th{color:var(--dim);font-size:11px;text-transform:uppercase}
 </label>
 </header>
 <main>
+<div class="tabs">
+  <button class="tab active" id="tab-scan" data-pane="scan">Scan</button>
+  <button class="tab" id="tab-history" data-pane="history">History</button>
+</div>
+
+<div id="pane-scan">
 <textarea id="targets" placeholder="One target per line:&#10;example.com&#10;https://10.0.0.5:8443&#10;10.0.0.0/28"></textarea>
 <div class="row">
   <label>Mode <select id="mode"><option value="deep">deep (active probes)</option><option value="detect">detect (passive)</option></select></label>
@@ -118,6 +135,17 @@ th{color:var(--dim);font-size:11px;text-transform:uppercase}
 </div>
 <div id="status" class="sub"></div>
 <div id="out"></div>
+</div>
+
+<div id="pane-history" hidden>
+  <div class="toolbar">
+    <button id="hist-refresh">Refresh</button>
+    <button id="hist-clear">Clear history</button>
+    <span id="hist-status" class="sub"></span>
+  </div>
+  <div id="hist-list"></div>
+  <div id="hist-detail"></div>
+</div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -155,19 +183,71 @@ $('#go').onclick = async () => {
     };
     const r = await fetch('api/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
     if(!r.ok){ throw new Error(await r.text()); }
-    render(await r.json());
+    renderInto(await r.json(), '#out');
     $('#status').textContent='done';
+    histLoaded=false; // a new scan was recorded server-side
   } catch(e){ $('#status').innerHTML = '<span class="err">'+esc(e.message)+'</span>'; }
   btn.disabled = false;
 };
-function render(res){
+function renderInto(res, elId){
   const s = res.summary||{};
   let h = '<div class="cards">'+card(s.targets_scanned,'targets')+card(s.services_probed,'services')+
     card(s.iis_services,'IIS')+card(s.aspnet_services,'ASP.NET')+card(s.findings,'findings')+
     card(s.kev_findings||0,'CISA KEV')+'</div>';
   for(const host of (res.hosts||[])) for(const svc of (host.services||[])) h += svcHTML(svc);
-  $('#out').innerHTML = h;
+  $(elId).innerHTML = h;
 }
+// ---- Tabs ----
+let histLoaded=false;
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');
+  const pane=t.dataset.pane;
+  $('#pane-scan').hidden = pane!=='scan';
+  $('#pane-history').hidden = pane!=='history';
+  if(pane==='history' && !histLoaded) loadHistory();
+});
+// ---- History ----
+function fmtTime(iso){ try{return new Date(iso).toLocaleString();}catch(e){return iso;} }
+async function loadHistory(){
+  $('#hist-status').textContent='loading…'; $('#hist-detail').innerHTML='';
+  try{
+    const r = await fetch('api/history'); if(!r.ok) throw new Error(await r.text());
+    const list = await r.json(); histLoaded=true;
+    if(!list || !list.length){ $('#hist-list').innerHTML='<div class="sub">No scans yet. Run a scan from the Scan tab.</div>'; $('#hist-status').textContent=''; return; }
+    let h='';
+    for(const e of list){
+      const s=e.summary||{};
+      const tg=(e.targets||[]).join(', ');
+      h+='<div class="hist-row" data-id="'+esc(e.id)+'">'+
+        '<span class="when">'+esc(fmtTime(e.at))+'</span>'+
+        '<span class="tgts">'+esc(tg)+'</span>'+
+        '<span class="pill">'+esc(e.mode||'')+'</span>'+
+        '<span class="pill'+(s.iis_services?' hit':'')+'">IIS '+esc(s.iis_services||0)+'</span>'+
+        '<span class="pill">'+esc(s.findings||0)+' findings</span>'+
+        (s.kev_findings?'<span class="pill hit">KEV '+esc(s.kev_findings)+'</span>':'')+
+        '</div>';
+    }
+    $('#hist-list').innerHTML=h;
+    document.querySelectorAll('.hist-row').forEach(row=>row.onclick=()=>viewHistory(row.dataset.id));
+    $('#hist-status').textContent=list.length+' scan(s)';
+  }catch(e){ $('#hist-status').innerHTML='<span class="err">'+esc(e.message)+'</span>'; }
+}
+async function viewHistory(id){
+  $('#hist-status').textContent='loading scan…';
+  try{
+    const r = await fetch('api/history/item?id='+encodeURIComponent(id)); if(!r.ok) throw new Error(await r.text());
+    renderInto(await r.json(), '#hist-detail');
+    $('#hist-status').textContent='';
+    $('#hist-detail').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){ $('#hist-status').innerHTML='<span class="err">'+esc(e.message)+'</span>'; }
+}
+$('#hist-refresh').onclick=loadHistory;
+$('#hist-clear').onclick=async()=>{
+  if(!confirm('Clear all stored scan history?')) return;
+  try{ await fetch('api/history/clear',{method:'POST'}); $('#hist-detail').innerHTML=''; loadHistory(); }
+  catch(e){ $('#hist-status').innerHTML='<span class="err">'+esc(e.message)+'</span>'; }
+};
 function card(n,l){return '<div class="card"><div class="n">'+esc(n||0)+'</div><div class="sub">'+esc(l)+'</div></div>';}
 function svcHTML(svc){
   const r = svc.iis||{};

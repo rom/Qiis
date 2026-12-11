@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rom/qiis/internal/iis"
@@ -17,15 +19,19 @@ import (
 	"github.com/rom/qiis/internal/version"
 )
 
+// maxHistory is the number of past scans the server retains in memory.
+const maxHistory = 50
+
 // Server hosts the GUI and API.
 type Server struct {
 	base scanner.Options // base options (timeout, UA, proxy, etc.)
 	auth string          // "user:pass" or ""
+	hist *history        // in-memory history of completed scans
 }
 
 // NewServer builds a Server from base scan options.
 func NewServer(base scanner.Options, auth string) *Server {
-	return &Server{base: base, auth: auth}
+	return &Server{base: base, auth: auth, hist: &history{}}
 }
 
 // Handler returns the HTTP handler (mux).
@@ -34,7 +40,81 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.withAuth(s.handleIndex))
 	mux.HandleFunc("/api/version", s.withAuth(s.handleVersion))
 	mux.HandleFunc("/api/scan", s.withAuth(s.handleScan))
+	mux.HandleFunc("/api/history", s.withAuth(s.handleHistoryList))
+	mux.HandleFunc("/api/history/item", s.withAuth(s.handleHistoryItem))
+	mux.HandleFunc("/api/history/clear", s.withAuth(s.handleHistoryClear))
 	return mux
+}
+
+// history is a bounded, concurrency-safe ring of completed scans (newest last).
+type history struct {
+	mu      sync.Mutex
+	entries []*histEntry
+	nextID  int
+}
+
+type histEntry struct {
+	ID     string              `json:"id"`
+	At     time.Time           `json:"at"`
+	Result *scanner.ScanResult `json:"-"`
+}
+
+// histSummary is the lightweight view returned by the list endpoint.
+type histSummary struct {
+	ID      string          `json:"id"`
+	At      time.Time       `json:"at"`
+	Mode    string          `json:"mode"`
+	Targets []string        `json:"targets"`
+	Summary scanner.Summary `json:"summary"`
+}
+
+func (h *history) add(res *scanner.ScanResult) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nextID++
+	h.entries = append(h.entries, &histEntry{
+		ID:     strconv.Itoa(h.nextID),
+		At:     time.Now(),
+		Result: res,
+	})
+	if len(h.entries) > maxHistory {
+		h.entries = h.entries[len(h.entries)-maxHistory:]
+	}
+}
+
+// list returns summaries, newest first.
+func (h *history) list() []histSummary {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]histSummary, 0, len(h.entries))
+	for i := len(h.entries) - 1; i >= 0; i-- {
+		e := h.entries[i]
+		out = append(out, histSummary{
+			ID:      e.ID,
+			At:      e.At,
+			Mode:    e.Result.Meta.Mode,
+			Targets: e.Result.Meta.Targets,
+			Summary: e.Result.Summary,
+		})
+	}
+	return out
+}
+
+func (h *history) get(id string) *scanner.ScanResult {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, e := range h.entries {
+		if e.ID == id {
+			return e.Result
+		}
+	}
+	return nil
+}
+
+func (h *history) clear() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.entries = nil
 }
 
 func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
@@ -159,7 +239,31 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.hist.add(res)
 	writeJSON(w, res)
+}
+
+func (s *Server) handleHistoryList(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.hist.list())
+}
+
+func (s *Server) handleHistoryItem(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	res := s.hist.get(id)
+	if res == nil {
+		http.Error(w, "no such scan", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, res)
+}
+
+func (s *Server) handleHistoryClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	s.hist.clear()
+	writeJSON(w, map[string]string{"status": "cleared"})
 }
 
 func splitTargets(s string) []string {
