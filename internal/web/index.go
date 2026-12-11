@@ -80,6 +80,11 @@ th{color:var(--dim);font-size:11px;text-transform:uppercase}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:90px}
 .card .n{font-size:20px;font-weight:700}
 .ev{color:var(--dim);font-size:12px;padding-left:12px}
+.eviden{margin:6px 0;font-size:12px}
+.eviden summary{color:var(--dim);cursor:pointer;font-weight:600}
+.eviden .ev{padding:4px 0 4px 12px;border-left:1px solid var(--line);margin:4px 0}
+.etier{color:var(--acc)}
+.emeta{color:var(--dim);opacity:.8;padding-left:12px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
 .tab{background:transparent;color:var(--dim);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;padding:8px 16px;font-weight:600;cursor:pointer}
 .tab.active{background:var(--panel);color:var(--acc)}
@@ -271,6 +276,16 @@ function svcHTML(svc){
         '</td><td class="kv">'+esc(f.confidence)+'<br>'+esc(f.match_basis)+'</td></tr>';
     }
     h += '</table>';
+  }
+  if(r.evidence&&r.evidence.length){
+    h += '<details class="eviden"><summary>Evidence ('+r.evidence.length+' signals)</summary>';
+    for(const e of r.evidence){
+      let loc = esc(e.source||'');
+      if(e.where) loc += '/'+esc(e.where);
+      h += '<div class="ev"><span class="etier">['+esc(e.tier)+' w'+esc(e.weight)+']</span> '+esc(e.detail)+
+        '<div class="emeta">'+loc+(e.data?('  =  '+esc(e.data)):'')+(e.probe?('  @ '+esc(e.probe)):'')+'</div></div>';
+    }
+    h += '</details>';
   }
   (r.notes||[]).forEach(n=>h+='<div class="kv">⚠ '+esc(n)+'</div>');
   return h + '</div>';

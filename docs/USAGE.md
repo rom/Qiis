@@ -83,7 +83,7 @@ Each toggle has a matching boolean config-file key (e.g. `no-vuln: true`).
 | `--out FILE` | write primary output to FILE |
 | `--oA BASE` | write `BASE.{json,xml,csv,sarif,txt,html}` |
 | `--log FILE` | write a per-service decision log |
-| `--verbose`, `-v` | verbose per-service progress to stderr |
+| `--verbose`, `-v` | verbose per-service progress to stderr; in `text` output also appends the full per-service evidence ledger and the OS candidate list |
 | `--quiet`, `-q` | suppress the banner and live progress |
 | `--no-progress` | disable the live progress line |
 | `--no-color` | disable ANSI colour |
@@ -144,4 +144,23 @@ qiis --tls on --format json --out scan.json 10.0.0.0/28
 qiis -iL targets.txt --rate 20 --concurrency 20 --fail-on high
 qiis --vuln-feed feeds/iis-2026.json example.com
 qiis --web --listen 0.0.0.0:8088 --web-auth admin:secret
+qiis --mode deep -v example.com          # show the full evidence behind every conclusion
 ```
+
+## Reading the output
+
+The verdict line reads `IIS/<version> (conf N, band)` or `not IIS (conf N,
+band)`. The IIS verdict is reached only at the `likely` band or above, or on a
+conclusive indicator (an IIS-only product, classic ASP, or ASP.NET Framework);
+a host backed only by circumstantial evidence is reported as **not IIS**, and
+**no IIS-specific vulnerabilities are listed for it** — the IIS CVE correlation
+is gated on the verdict to keep false positives low.
+
+Each conclusion is explained by its own evidence:
+
+- `why IIS:` — the IIS-supporting signals, strongest first.
+- `└ why version:` / `└ why os:` / `└ why aspnet:` / `└ why app:` — the specific
+  evidence behind each of those conclusions.
+- `-v` appends the complete evidence ledger (tier, weight, source, location,
+  value, probe) per service. The JSON/XML/SARIF formats always carry the full
+  `evidence` array.

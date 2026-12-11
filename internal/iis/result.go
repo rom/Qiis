@@ -129,3 +129,14 @@ func (r *Result) HasMethod(m string) bool {
 func (r *Result) IsApp(sub string) bool {
 	return r.App != "" && containsFold(r.App, sub)
 }
+
+// isIISHostedApp reports whether the named product only ever runs on IIS, so
+// that detecting it establishes the IIS verdict on its own.
+func isIISHostedApp(app string) bool {
+	if app == "" {
+		return false
+	}
+	return containsFold(app, "Exchange") ||
+		containsFold(app, "SharePoint") ||
+		containsFold(app, "Outlook Web")
+}

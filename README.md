@@ -43,6 +43,13 @@ based, additive, auditable detection.
 - **A principled IIS verdict** — the "is this IIS?" confidence is built from
   *IIS-specific* evidence only (so a cross-platform ASP.NET Core app on Kestrel
   is **not** mislabelled), and every result explains *why* it was judged IIS.
+  The verdict is authoritative: a host backed only by circumstantial evidence
+  stays in the `possible` band and is reported **not IIS**, which suppresses the
+  IIS-specific CVEs for it.
+- **Explained conclusions** — the version, OS, ASP.NET and hosted-app lines each
+  carry a `why …:` attribution to the evidence behind them, and `-v` prints the
+  complete per-service evidence ledger (every signal with its tier, weight,
+  source, value and probe); the GUI shows the same ledger in a collapsible block.
 - **Version & OS fingerprinting** — maps the IIS version to the Windows
   release; **infers the IIS version from the NTLM-disclosed Windows build** when
   the `Server` banner is stripped; resolves the exact Windows feature update
@@ -147,7 +154,11 @@ qiis --web --history-file ./qiis-history.json
 Detection is **evidence-based and additive**. Each matched signal contributes a
 weighted `Evidence` record; the confidence is the capped sum (0–100), mapped to
 bands: **confirmed ≥ 70**, **likely ≥ 50**, **possible ≥ 25**, else **none**. A
-service is reported as IIS at confidence ≥ 50 (or on any confirmed signal).
+service is reported as IIS at the **likely** band or above, or on any single
+confirmed signal, or on a conclusive indicator (an IIS-only product, classic
+ASP, or ASP.NET Framework). This verdict is authoritative and gates the
+IIS-specific vulnerability correlation, so a host we are not confident is IIS is
+never credited with IIS CVEs.
 
 Each finding carries a **match basis** (`version-correlation`, `config`,
 `behavior`, `header`, …) and a **confidence** so you can tell a configuration

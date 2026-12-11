@@ -239,6 +239,68 @@ func (e *evset) iisReasons() []string {
 	return out
 }
 
+// conclusionSignals groups evidence signal ids by the derived conclusion they
+// support, most indicative first within each group. It lets a report show the
+// specific evidence behind each conclusion rather than one undifferentiated
+// list. A signal may back more than one conclusion (an NTLM decode pins both
+// the IIS version and the OS build).
+var conclusionSignals = map[string][]string{
+	"version": {"server-header-version", "iis-version-ntlm", "server-header-iis", "http2-iis10"},
+	"os":      {"ntlm-decoded", "iis-version-ntlm", "tls13-schannel", "http2-iis10"},
+	"aspnet": {
+		"x-aspnet-version", "dotnet-version-body", "aspnet-build-body",
+		"x-powered-by-aspnet", "x-aspnetmvc-version", "aspnet-ysod",
+		"aspnet-session-cookie", "forms-auth-cookie", "cookieless-session",
+		"aspx-ext-mapped", "aspnet-not-served", "scriptresource-axd",
+		"webresource-axd", "viewstate", "aspnet-client-dir", "machinekey-leak",
+		"classic-asp-cookie", "asp-ext-mapped",
+	},
+	"app": {
+		"exchange-owa-version", "exchange-feserver", "exchange-owa-body",
+		"ecp-endpoint", "owa-endpoint", "sharepoint-version", "sharepoint-header",
+		"sharepoint-body", "sharepoint-layouts",
+	},
+}
+
+// WhyFor returns human descriptions of the evidence that supports a derived
+// conclusion ("version", "os", "aspnet", "app"), most indicative first. Each
+// distinct signal is listed once. It reads the already-folded r.Evidence, so
+// it is valid only after finalize.
+func (r *Result) WhyFor(kind string) []string {
+	want := conclusionSignals[kind]
+	if len(want) == 0 {
+		return nil
+	}
+	rank := map[string]int{}
+	for i, s := range want {
+		rank[s] = len(want) - i
+	}
+	type wr struct {
+		r int
+		s string
+	}
+	var items []wr
+	seen := map[string]bool{}
+	for _, ev := range r.Evidence {
+		pr, ok := rank[ev.Signal]
+		if !ok || seen[ev.Signal] {
+			continue
+		}
+		seen[ev.Signal] = true
+		d := ev.Detail
+		if ev.Data != "" {
+			d += " (" + ev.Data + ")"
+		}
+		items = append(items, wr{r: pr, s: d})
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].r > items[j].r })
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.s)
+	}
+	return out
+}
+
 // snippet trims and bounds a matched excerpt for inclusion in evidence.
 func snippet(s string, max int) string {
 	s = strings.TrimSpace(s)

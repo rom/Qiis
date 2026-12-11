@@ -227,7 +227,7 @@ func emit(res *scanner.ScanResult, fs *flags, stdout, stderr io.Writer) error {
 	if fs.oaBase != "" && fs.outPath == "" && fs.format == report.FormatText {
 		// Already wrote a bundle; still print a text summary to stdout.
 	}
-	return report.Write(out, res, fs.format, color)
+	return report.WriteVerbose(out, res, fs.format, color, fs.verbose)
 }
 
 func gatherTargets(fs *flags) ([]string, error) {
