@@ -95,6 +95,13 @@ func printService(bw *errWriter, p painter, svc scanner.ServiceResult) {
 	bw.printf("  %s  %s(conf %d, %s)%s  status %d\n", verdict,
 		p.c(cDim, ""), r.Confidence, r.Band, "", svc.StatusCode)
 
+	if r.IsIIS && len(r.IISWhy) > 0 {
+		max := len(r.IISWhy)
+		if max > 4 {
+			max = 4
+		}
+		bw.printf("  %s %s\n", p.c(cDim, "why IIS:"), p.c(cDim, strings.Join(r.IISWhy[:max], "; ")))
+	}
 	if r.OS != "" {
 		bw.printf("  %s %s\n", p.c(cDim, "os:"), r.OS)
 	}

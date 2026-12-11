@@ -22,10 +22,16 @@ based, additive, auditable detection.
 ## Highlights
 
 - **Many ways to detect IIS** — `Server` banners, `X-Powered-By`, Windows auth
-  (NTLM/Negotiate), http.sys error pages, default start pages/assets,
-  `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and ASP.NET cookies,
-  `__VIEWSTATE`, Yellow-Screen-of-Death error pages, and read-only active probes
-  of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …).
+  (NTLM/Negotiate), the **IIS static-file ETag format**, **canonical IIS custom
+  error pages** and the **IIS 7+ detailed-error page**, http.sys error pages,
+  default start pages/assets, `X-SourceFiles`, WebDAV/FrontPage headers,
+  classic-ASP and ASP.NET cookies, `__VIEWSTATE`, Yellow-Screen-of-Death pages,
+  read-only active probes of well-known handlers (`*.axd`, `/aspnet_client/`,
+  `default.aspx`, …), and an **NTLM type-2 decode** that confirms Windows and
+  pins the exact OS build (and can reveal the AD/NetBIOS names).
+- **A principled IIS verdict** — the "is this IIS?" confidence is built from
+  *IIS-specific* evidence only (so a cross-platform ASP.NET Core app on Kestrel
+  is **not** mislabelled), and every result explains *why* it was judged IIS.
 - **Version & OS fingerprinting** — maps the IIS version to the Windows
   release, and `X-AspNet-Version` / error-page strings to the .NET branch.
 - **Module & extension discovery** — ASP.NET (Framework/Core/MVC/AJAX/WebForms),

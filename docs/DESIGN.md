@@ -56,8 +56,26 @@ probe). Confidence is the capped sum of weights (0–100):
 | possible | ≥ 25 |
 | none | < 25 |
 
-A service is reported as IIS at confidence ≥ 50, or when any confirmed signal
-(e.g. a `Microsoft-IIS/x.y` banner) is present.
+The IIS verdict uses an **IIS-specific** score: only evidence that is
+distinctive of IIS/Windows contributes (see `iisSignalWeight`). Generic or
+cross-platform signals — Kestrel, `.AspNetCore.*` cookies, front-layer products
+— contribute nothing, so an ASP.NET Core service on Kestrel/Linux is not
+mislabelled as IIS. ASP.NET *Framework* signals contribute modestly because the
+Framework only runs on Windows/IIS. A service is reported as IIS at IIS-score
+≥ 50, or when any single confirming signal (weight ≥ 60, e.g. a
+`Microsoft-IIS/x.y` banner, a canonical IIS error page, or a decoded NTLM
+type-2) is present. Each result's `iis_evidence` (`why IIS:` in text output)
+lists the IIS-supporting signals, strongest first.
+
+Banner-independent IIS signals (useful when the `Server` header is stripped or
+spoofed): the IIS static-file **ETag** format (`"<hex>:<hex>"`), the canonical
+IIS **custom error page**, the IIS 7+ **detailed error page**, the http.sys
+error/bad-request pages, Windows auth offers, and an **NTLM type-2 decode**. The
+NTLM probe (deep mode) sends a standard, credential-free NTLM type-1 to
+endpoints that may use Windows Integrated Authentication; if the server replies
+with a type-2 CHALLENGE, Qiis decodes the NetBIOS/DNS names and the OS version
+field, yielding a precise Windows build (e.g. `10.0.17763` → Windows Server
+2019) that overrides the ambiguous IIS-version→OS guess.
 
 ### Signal sources
 

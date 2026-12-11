@@ -2,6 +2,7 @@ package iis
 
 import (
 	"context"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -13,6 +14,8 @@ import (
 type Fetcher interface {
 	Get(ctx context.Context, url string) (*probe.Response, error)
 	Options(ctx context.Context, url string) (*probe.Response, error)
+	// Request issues one request with extra headers (used for the NTLM probe).
+	Request(ctx context.Context, method, url string, header http.Header) (*probe.Response, error)
 }
 
 // Analyze performs passive analysis with every feature enabled.
@@ -82,9 +85,12 @@ func finalize(r *Result, ev *evset, feats Features) {
 	// Fold any evidence collected during deep probing.
 	r.Evidence = append(r.Evidence, ev.list...)
 
-	r.Confidence = ev.score()
+	// The IIS verdict rests on IIS-specific evidence only, so a cross-platform
+	// ASP.NET Core service on Kestrel is not mislabelled as IIS.
+	r.Confidence = ev.iisScore()
 	r.Band = bandFor(r.Confidence)
-	if r.Confidence >= 50 {
+	r.IISWhy = ev.iisReasons()
+	if r.Confidence >= 50 || ev.hasConfirmedIIS() {
 		r.IsIIS = true
 	}
 
@@ -178,6 +184,9 @@ func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result
 		}
 		p.Check(resp, ev, r)
 	}
+
+	// NTLM type-2 decode: confirms Windows and pins the exact OS build.
+	ntlmProbe(ctx, base, f, ev, r)
 }
 
 func splitMethods(s string) []string {

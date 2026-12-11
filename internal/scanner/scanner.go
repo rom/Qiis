@@ -333,6 +333,11 @@ func (f *fetcher) Options(ctx context.Context, url string) (*probe.Response, err
 	return f.c.Options(ctx, url)
 }
 
+func (f *fetcher) Request(ctx context.Context, method, url string, header http.Header) (*probe.Response, error) {
+	f.lim.wait(ctx)
+	return f.c.Do(ctx, method, url, header)
+}
+
 func hostPort(host string, port int, scheme string) string {
 	def := 80
 	if scheme == "https" {

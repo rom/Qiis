@@ -3,10 +3,11 @@ package iis
 // Result is the full IIS/ASP.NET/.NET analysis of a single HTTP service.
 type Result struct {
 	// IIS detection.
-	IsIIS      bool   `json:"is_iis"`
-	Band       Band   `json:"band"`
-	Confidence int    `json:"confidence"` // 0..100
-	IISVersion string `json:"iis_version,omitempty"`
+	IsIIS      bool     `json:"is_iis"`
+	Band       Band     `json:"band"`
+	Confidence int      `json:"confidence"` // 0..100, IIS-specific
+	IISVersion string   `json:"iis_version,omitempty"`
+	IISWhy     []string `json:"iis_evidence,omitempty"` // why the IIS verdict was reached
 
 	// Operating system inference.
 	OS           string   `json:"os,omitempty"`            // best guess, e.g. "Windows Server 2019"

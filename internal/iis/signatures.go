@@ -154,7 +154,31 @@ func analyzeHeaders(resp *probe.Response, ev *evset, r *Result, probePath string
 	if h.Get("Persistent-Auth") != "" {
 		r.addModule(Module{Name: "Windows Authentication", Detail: "Persistent-Auth header", Source: "header", Tier: TierLikely})
 	}
+
+	// IIS static-file ETags have a distinctive "<hex>:<hex>" form (file
+	// timestamp : change number), e.g. "570f1f2e9b1d61:0". This is a strong
+	// banner-independent signal because few other servers emit this format.
+	if et := h.Get("ETag"); et != "" && reIISETag.MatchString(et) {
+		ev.add(Evidence{Signal: "etag-iis", Source: "header", Where: "ETag",
+			Detail: "ETag uses the IIS static-file format", Data: snippet(et, 40),
+			Tier: TierStrong, Weight: 25, Probe: probePath})
+		r.IsIIS = true
+	}
+
+	// Exchange front/back-end routing headers (Windows/IIS only).
+	for _, hn := range []string{"X-FEServer", "X-CalculatedBETarget", "X-BEServer", "X-DiagInfo"} {
+		if v := h.Get(hn); v != "" {
+			ev.add(Evidence{Signal: "exchange-feserver", Source: "header", Where: hn,
+				Detail: "Exchange routing header", Data: snippet(v, 40), Tier: TierStrong, Weight: 20, Probe: probePath})
+			r.IsIIS = true
+			break
+		}
+	}
 }
+
+// reIISETag matches the IIS static-file ETag format: an optionally weak,
+// quoted value of hex, a colon, then hex (usually ":0").
+var reIISETag = regexp.MustCompile(`^(W/)?"[0-9a-fA-F]{6,}:[0-9a-fA-F]+"$`)
 
 // ---- Cookie signals -------------------------------------------------------
 
@@ -226,6 +250,13 @@ var (
 	reBadRequest  = regexp.MustCompile(`(?i)Bad Request\s*-\s*Invalid`)
 	reDetailedErr = regexp.MustCompile(`(?i)An unhandled exception|Exception Details:`)
 	reMachineKey  = regexp.MustCompile(`(?i)(validationKey|decryptionKey)\s*=\s*["'][0-9A-Fa-f]{16,}`)
+	// Canonical IIS custom error pages: "404 - File or directory not found.",
+	// "403 - Forbidden: Access is denied.", "500 - Internal server error.", etc.
+	reIISErrorPage = regexp.MustCompile(`(?i)<h[12][^>]*>\s*(400|401|403|404|405|500|502|503)\s*-\s*(File or directory not found|Forbidden|Unauthorized|Internal server error|Service Unavailable|Bad Gateway|The page cannot be displayed|Access is denied)`)
+	// IIS 7+ detailed error information page.
+	reIISDetailed = regexp.MustCompile(`(?i)Detailed Error Information|<th>\s*Module\s*</th>|Requested URL</(th|div)>|Physical Path</(th|div)>|Logon Method</(th|div)>`)
+	// http.sys HTTP 400 error body.
+	reHTTPSysBad = regexp.MustCompile(`(?i)HTTP Error 400\.|Bad Request</h2>|request has an invalid header name`)
 )
 
 func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
@@ -281,6 +312,30 @@ func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
 		ev.add(Evidence{Signal: "http-sys-error", Source: "error-page", Where: "body",
 			Detail: "http.sys / IIS kernel error page layout",
 			Tier:   TierLikely, Weight: 20, Probe: probePath})
+		r.IsIIS = true
+	}
+	// Canonical IIS custom error page, e.g. "<h2>404 - File or directory not
+	// found.</h2>" with the explanatory "<h3>" line. Highly distinctive of IIS.
+	if m := reIISErrorPage.FindStringSubmatch(body); m != nil {
+		ev.add(Evidence{Signal: "iis-error-page", Source: "error-page", Where: "body",
+			Detail: "Canonical IIS custom error page", Snippet: snippet(m[0], 80),
+			Tier: TierStrong, Weight: 55, Probe: probePath})
+		r.IsIIS = true
+	}
+	// IIS 7+ detailed error page ("Detailed Error Information" with Module,
+	// Notification, Handler, Physical Path, Logon Method/User fields). This also
+	// leaks the server-side physical path.
+	if reIISDetailed.MatchString(body) {
+		ev.add(Evidence{Signal: "iis-detailed-error", Source: "error-page", Where: "body",
+			Detail: "IIS detailed error page (leaks handler/module and physical path)",
+			Tier:   TierStrong, Weight: 60, Probe: probePath})
+		r.IsIIS = true
+		r.addModule(Module{Name: "Detailed errors (IIS, leaks physical path)", Source: "error-page", Tier: TierStrong})
+	}
+	// http.sys bad-request page ("HTTP Error 400. The request ...").
+	if reHTTPSysBad.MatchString(body) {
+		ev.add(Evidence{Signal: "bad-request-httpsys", Source: "error-page", Where: "body",
+			Detail: "http.sys HTTP 400 error page", Tier: TierStrong, Weight: 30, Probe: probePath})
 		r.IsIIS = true
 	}
 	if reRuntimeErr.MatchString(body) && strings.Contains(body, "customErrors") {
