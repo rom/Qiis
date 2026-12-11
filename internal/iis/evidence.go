@@ -164,6 +164,7 @@ var iisSignalWeight = map[string]int{
 	"asp-ext-mapped":           25, // .asp handled differently from a static file
 	"aspnet-build-body":        25, // precise ASP.NET build on the error page
 	"iis-version-ntlm":         60, // IIS version inferred from NTLM-disclosed build
+	"iis-header-order":         35, // response header wire-order matches IIS
 	// IIS-hosted applications (Windows-only products).
 	"exchange-owa-version": 45,
 	"exchange-feserver":    35,

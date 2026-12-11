@@ -212,6 +212,64 @@ var reIISETag = regexp.MustCompile(`^(W/)?"[0-9a-fA-F]{6,}:[0-9a-fA-F]+"$`)
 // echoed in a Content-Location header.
 var reDefaultDoc = regexp.MustCompile(`(?i)/(Default\.(htm|html|asp|aspx)|iisstart\.htm|index\.(htm|html))(\?|$)`)
 
+// analyzeHeaderOrder fingerprints the response by the wire-order of its header
+// fields. IIS emits the Date and Server general headers *after* the entity
+// headers (Content-Type/Last-Modified/ETag), and Date is frequently the last
+// header; Apache and nginx send Date first and Server near the top. The order
+// is captured over a dedicated HTTP/1.1 connection (see probe.HeaderOrder),
+// because HTTP/2 (HPACK) and Go's header map both discard it.
+func analyzeHeaderOrder(order []string, ev *evset, r *Result, probePath string) {
+	if len(order) < 3 {
+		return
+	}
+	// First position of each header of interest (case already canonical).
+	pos := func(name string) int {
+		for i, h := range order {
+			if h == name {
+				return i
+			}
+		}
+		return -1
+	}
+	n := len(order)
+	date := pos("Date")
+	server := pos("Server")
+	ct := pos("Content-Type")
+	etag := pos("Etag") // canonical MIME form of "ETag"
+	lm := pos("Last-Modified")
+
+	// Classic Apache/nginx ordering puts Date first — never emit the IIS signal
+	// for that, even if other conditions coincide.
+	if date == 0 {
+		return
+	}
+	// First entity header position.
+	entity := -1
+	for _, p := range []int{ct, etag, lm} {
+		if p >= 0 && (entity < 0 || p < entity) {
+			entity = p
+		}
+	}
+
+	dateLast := date == n-1
+	serverAfterEntity := server >= 0 && entity >= 0 && server > entity
+	dateAfterServer := date >= 0 && server >= 0 && date > server
+
+	if dateLast || (serverAfterEntity && dateAfterServer) {
+		detail := "Response header order matches IIS (Date/Server emitted after entity headers"
+		if dateLast {
+			detail += "; Date last"
+		}
+		detail += ")"
+		ev.add(Evidence{
+			Signal: "iis-header-order", Source: "behavior", Where: "header wire-order",
+			Detail: detail, Data: snippet(strings.Join(order, ", "), 160),
+			Tier: TierStrong, Weight: 35, Probe: probePath,
+		})
+		r.IsIIS = true
+	}
+}
+
 // ---- Cookie signals -------------------------------------------------------
 
 func analyzeCookies(resp *probe.Response, ev *evset, r *Result, probePath string) {

@@ -101,13 +101,31 @@ field, yielding a precise Windows build (e.g. `10.0.17763` → Windows Server
   cookieless-session path test (`/(S(token))/` vs a control directory), a
   double-escape (`%252e`) and `/bin/` probe, over-long URL/query probes that trip
   Request Filtering, a `.aspx`/`.asp` handler-mapping differential (a mapped
-  extension behaves unlike an unmapped one), and read-only probes of
-  `iisstart.htm`, `welcome.png`,
+  extension behaves unlike an unmapped one), a **header wire-order** fingerprint
+  (see below), and read-only probes of `iisstart.htm`, `welcome.png`,
   `/aspnet_client/`, `trace.axd`, `elmah.axd`, `WebResource.axd`,
   `ScriptResource.axd`, `default.aspx`, `_vti_bin`. All probes are read-only
   GET/HEAD/OPTIONS; none sends an exploit payload. Toggle with
   `--no-behavior-probes`.
 - **TLS** — certificate subject/issuer/validity captured by the probe client.
+
+#### Header wire-order fingerprint
+
+The order in which a server lists its response header fields is a strong,
+banner-independent fingerprint. IIS emits the `Date` and `Server` general
+headers *after* the entity headers (`Content-Type`/`Last-Modified`/`ETag`),
+frequently with `Date` **last**, whereas Apache and nginx put `Date` **first**
+and `Server` near the top. `analyzeHeaderOrder` emits the `iis-header-order`
+signal when `Date` is last, or when `Server` follows an entity header and `Date`
+follows `Server`; it never matches when `Date` is first (the Apache/nginx shape).
+
+Go's `http.Transport` stores headers in a map, which discards order, and HTTP/2
+(HPACK) lowercases and reorders header names, so the order is captured by a
+dedicated probe (`probe.HeaderOrder`): it opens its own connection, offers only
+`http/1.1` via ALPN, writes an ordinary HTTP/1.1 `GET`, and reads the raw header
+block itself. It is one extra read-only request, runs in deep mode with the
+behaviour probes, and is skipped when a proxy is configured (a proxy owns the
+header order).
 
 ### Fingerprinting
 

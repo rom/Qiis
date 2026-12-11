@@ -27,9 +27,12 @@ based, additive, auditable detection.
   **`charset=us-ascii`** error content type, **Request Filtering** rejection pages
   (double-escape, URL/query too long), the ASP.NET **HttpForbiddenHandler** "page
   not served" response, the ASP.NET **cookieless-session** path behaviour, the
-  OPTIONS **`Public`** header and classic IIS **verb set**, the **`.aspx`/`.asp`
-  handler-mapping** differential (a mapped extension behaves unlike a static
-  file), the **`Content-Location`** default-document header, default start
+  OPTIONS **`Public`** header and classic IIS **verb set**, the **response
+  header wire-order** (IIS emits `Date`/`Server` after the entity headers, often
+  with `Date` last, unlike Apache/nginx which send `Date` first) captured over a
+  dedicated HTTP/1.1 connection, the **`.aspx`/`.asp` handler-mapping**
+  differential (a mapped extension behaves unlike a static file), the
+  **`Content-Location`** default-document header, default start
   pages/assets, `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and
   ASP.NET cookies, `__VIEWSTATE`, Yellow-Screen-of-Death pages, read-only active
   probes of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …),

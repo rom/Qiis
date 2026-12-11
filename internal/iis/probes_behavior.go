@@ -18,6 +18,9 @@ import (
 func behaviorProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result) {
 	base = strings.TrimRight(base, "/")
 
+	// --- Header wire-order fingerprint (dedicated HTTP/1.1 connection) ---
+	headerOrderProbe(ctx, base, f, ev, r)
+
 	// --- ASP.NET cookieless session token path ---
 	// Control: a random directory that should 404 everywhere.
 	control, cerr := f.Get(ctx, base+"/qiis"+nonce()+"x/")
@@ -112,6 +115,16 @@ func behaviorProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Re
 			r.IsIIS = true
 		}
 	}
+}
+
+// headerOrderProbe captures the response header wire-order over a dedicated
+// HTTP/1.1 connection and fingerprints it.
+func headerOrderProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result) {
+	order, err := f.HeaderOrder(ctx, base+"/")
+	if err != nil || len(order) == 0 {
+		return
+	}
+	analyzeHeaderOrder(order, ev, r, "header wire-order")
 }
 
 func ctrlStatus(r *probe.Response) string {

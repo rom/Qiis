@@ -14,6 +14,7 @@ import (
 type routeFetcher struct {
 	routes   map[string]*probe.Response // substring -> response
 	fallback *probe.Response
+	order    []string // returned by HeaderOrder
 	calls    []string
 }
 
@@ -40,6 +41,10 @@ func (f *routeFetcher) Options(ctx context.Context, url string) (*probe.Response
 
 func (f *routeFetcher) Request(ctx context.Context, method, url string, h http.Header) (*probe.Response, error) {
 	return f.pick(url)
+}
+
+func (f *routeFetcher) HeaderOrder(ctx context.Context, url string) ([]string, error) {
+	return f.order, nil
 }
 
 func TestBehaviorCookielessSession(t *testing.T) {
@@ -166,6 +171,46 @@ func TestContentLocationDefaultDoc(t *testing.T) {
 	}
 	if !r.IsIIS {
 		t.Fatal("expected IsIIS from content-location-default")
+	}
+}
+
+func TestHeaderOrderIISLike(t *testing.T) {
+	// IIS static-file ordering: entity headers first, Server then Date last.
+	r := &Result{}
+	ev := newEvset()
+	analyzeHeaderOrder([]string{
+		"Content-Type", "Last-Modified", "Accept-Ranges", "Etag", "Server", "X-Powered-By", "Date",
+	}, ev, r, "wire")
+	if !ev.has("iis-header-order") {
+		t.Fatal("expected iis-header-order for IIS-like ordering")
+	}
+	if !r.IsIIS {
+		t.Fatal("expected IsIIS from header order")
+	}
+}
+
+func TestHeaderOrderNginxLike(t *testing.T) {
+	// nginx/Apache put Date first — must NOT match.
+	r := &Result{}
+	ev := newEvset()
+	analyzeHeaderOrder([]string{
+		"Date", "Server", "Content-Type", "Last-Modified", "Etag", "Accept-Ranges",
+	}, ev, r, "wire")
+	if ev.has("iis-header-order") {
+		t.Fatal("nginx/Apache ordering (Date first) must not match IIS")
+	}
+}
+
+func TestHeaderOrderProbeIntegration(t *testing.T) {
+	f := &routeFetcher{
+		fallback: resp(404, nil, nil, "Not Found"),
+		order:    []string{"Content-Type", "Etag", "Server", "Date"},
+	}
+	r := &Result{}
+	ev := newEvset()
+	behaviorProbe(context.Background(), "http://target", f, ev, r)
+	if !ev.has("iis-header-order") {
+		t.Fatal("expected header-order signal via behaviorProbe")
 	}
 }
 

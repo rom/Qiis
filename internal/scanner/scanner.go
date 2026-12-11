@@ -338,6 +338,12 @@ func (f *fetcher) Request(ctx context.Context, method, url string, header http.H
 	return f.c.Do(ctx, method, url, header)
 }
 
+func (f *fetcher) HeaderOrder(ctx context.Context, url string) ([]string, error) {
+	f.lim.wait(ctx)
+	order, _, err := f.c.HeaderOrder(ctx, url)
+	return order, err
+}
+
 func hostPort(host string, port int, scheme string) string {
 	def := 80
 	if scheme == "https" {

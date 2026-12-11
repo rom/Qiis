@@ -16,6 +16,9 @@ type Fetcher interface {
 	Options(ctx context.Context, url string) (*probe.Response, error)
 	// Request issues one request with extra headers (used for the NTLM probe).
 	Request(ctx context.Context, method, url string, header http.Header) (*probe.Response, error)
+	// HeaderOrder returns the response header names in wire order (HTTP/1.1),
+	// used for the header-ordering fingerprint.
+	HeaderOrder(ctx context.Context, url string) ([]string, error)
 }
 
 // Analyze performs passive analysis with every feature enabled.
