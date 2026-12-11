@@ -152,6 +152,22 @@ func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result
 		if pub := resp.GetHeader("Public"); pub != "" && len(r.Methods) == 0 {
 			r.Methods = splitMethods(pub)
 		}
+		// IIS advertises a characteristic static-file verb set for OPTIONS and
+		// echoes it in both Allow and the IIS-specific "Public" header. The
+		// presence of a Public header at all is an old IIS/http.sys habit that
+		// modern cross-platform servers do not share.
+		if resp.GetHeader("Public") != "" {
+			ev.add(Evidence{Signal: "options-public", Source: "behavior", Where: "Public",
+				Detail: "OPTIONS response carries a Public header (IIS/http.sys habit)",
+				Data:   snippet(resp.GetHeader("Public"), 60), Tier: TierLikely, Weight: 15, Probe: base + "/ (OPTIONS)"})
+			r.IsIIS = true
+		}
+		if m := r.Methods; sameSet(m, []string{"GET", "HEAD", "OPTIONS", "POST", "TRACE"}) {
+			ev.add(Evidence{Signal: "options-iis-verbs", Source: "behavior", Where: "Allow",
+				Detail: "OPTIONS advertises the classic IIS static-file verb set",
+				Data:   strings.Join(m, ", "), Tier: TierLikely, Weight: 15, Probe: base + "/ (OPTIONS)"})
+			r.IsIIS = true
+		}
 	}
 
 	// Guaranteed-404 to harvest a clean IIS/ASP.NET error page.
@@ -185,8 +201,31 @@ func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result
 		p.Check(resp, ev, r)
 	}
 
+	// Banner-independent runtime-behaviour probes (cookieless session path,
+	// request-filtering rejections).
+	if feats.BehaviorProbes {
+		behaviorProbe(ctx, base, f, ev, r)
+	}
+
 	// NTLM type-2 decode: confirms Windows and pins the exact OS build.
 	ntlmProbe(ctx, base, f, ev, r)
+}
+
+// sameSet reports whether a and b contain the same elements (order-independent).
+func sameSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := make(map[string]bool, len(a))
+	for _, x := range a {
+		seen[x] = true
+	}
+	for _, x := range b {
+		if !seen[x] {
+			return false
+		}
+	}
+	return true
 }
 
 func splitMethods(s string) []string {

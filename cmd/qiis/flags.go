@@ -70,12 +70,13 @@ type flags struct {
 	noProgress         bool
 
 	// Feature toggles (disable aspects of the check).
-	noVuln         bool
-	noTLSChecks    bool
-	noAppDetect    bool
-	noFrontLayer   bool
-	noConfigProbes bool
-	noAppProbes    bool
+	noVuln           bool
+	noTLSChecks      bool
+	noAppDetect      bool
+	noFrontLayer     bool
+	noConfigProbes   bool
+	noAppProbes      bool
+	noBehaviorProbes bool
 
 	showVersion bool
 	showHelp    bool
@@ -239,6 +240,8 @@ func (f *flags) parse(args []string) error {
 			f.noConfigProbes = true
 		case "no-app-probes":
 			f.noAppProbes = true
+		case "no-behavior-probes":
+			f.noBehaviorProbes = true
 		case "user-agent", "A":
 			f.userAgent, err = need()
 		case "completion":
@@ -330,6 +333,7 @@ func (f *flags) applyConfig(c *config.Values) {
 	setBool("no-front-layer", &f.noFrontLayer)
 	setBool("no-config-probes", &f.noConfigProbes)
 	setBool("no-app-probes", &f.noAppProbes)
+	setBool("no-behavior-probes", &f.noBehaviorProbes)
 	set("cookie", func(v string) { f.cookie = v })
 	set("bearer", func(v string) { f.bearer = v })
 	set("basic", func(v string) { f.basic = v })
@@ -381,12 +385,13 @@ func basicAuth(userpass string) string {
 // features builds the iis.Features set from the --no-* toggles.
 func (f *flags) features() iis.Features {
 	return iis.Features{
-		Vulns:        !f.noVuln,
-		TLSChecks:    !f.noTLSChecks,
-		AppDetect:    !f.noAppDetect,
-		FrontLayer:   !f.noFrontLayer,
-		ConfigProbes: !f.noConfigProbes,
-		AppProbes:    !f.noAppProbes,
+		Vulns:          !f.noVuln,
+		TLSChecks:      !f.noTLSChecks,
+		AppDetect:      !f.noAppDetect,
+		FrontLayer:     !f.noFrontLayer,
+		ConfigProbes:   !f.noConfigProbes,
+		AppProbes:      !f.noAppProbes,
+		BehaviorProbes: !f.noBehaviorProbes,
 	}
 }
 
@@ -501,6 +506,7 @@ FEATURE TOGGLES (disable aspects of the check)
   --no-front-layer            skip CDN/WAF/proxy/load-balancer detection
   --no-config-probes          deep mode: skip config-exposure probes (web.config, …)
   --no-app-probes             deep mode: skip app-endpoint probes (/owa, /ecp, /_layouts)
+  --no-behavior-probes        deep mode: skip runtime-behaviour probes (cookieless session, request filtering)
 
 OUTPUT
   --format FMT                %s (default text)

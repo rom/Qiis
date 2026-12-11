@@ -174,6 +174,22 @@ func analyzeHeaders(resp *probe.Response, ev *evset, r *Result, probePath string
 			break
 		}
 	}
+
+	// http.sys kernel error pages and IIS default static error pages use the
+	// content type "text/html; charset=us-ascii". nginx emits no charset or
+	// utf-8, Apache iso-8859-1, Kestrel utf-8 — so a us-ascii charset is a
+	// strong, banner-independent Windows/http.sys tell, especially on an error
+	// status where the body was produced by the stack itself.
+	if ct := strings.ToLower(h.Get("Content-Type")); strings.Contains(ct, "charset=us-ascii") {
+		w, tier := 25, TierLikely
+		if resp.StatusCode >= 400 {
+			w, tier = 40, TierStrong
+		}
+		ev.add(Evidence{Signal: "httpsys-ascii", Source: "header", Where: "Content-Type",
+			Detail: "Content-Type charset=us-ascii — characteristic of the Windows http.sys / IIS error stack",
+			Data:   snippet(h.Get("Content-Type"), 50), Tier: tier, Weight: w, Probe: probePath})
+		r.IsIIS = true
+	}
 }
 
 // reIISETag matches the IIS static-file ETag format: an optionally weak,
@@ -257,6 +273,10 @@ var (
 	reIISDetailed = regexp.MustCompile(`(?i)Detailed Error Information|<th>\s*Module\s*</th>|Requested URL</(th|div)>|Physical Path</(th|div)>|Logon Method</(th|div)>`)
 	// http.sys HTTP 400 error body.
 	reHTTPSysBad = regexp.MustCompile(`(?i)HTTP Error 400\.|Bad Request</h2>|request has an invalid header name`)
+	// IIS Request Filtering responses (sub-status codes and messages).
+	reReqFilter = regexp.MustCompile(`(?i)request filtering module is configured to deny|double escape sequence|HTTP Error 404\.(5|6|7|10|11|12|13|14|15|18)|(URL|query string).{0,20}(denied|too long)`)
+	// ASP.NET HttpForbiddenHandler message for protected file types/segments.
+	reNotServed = regexp.MustCompile(`(?i)This type of page is not served`)
 )
 
 func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
@@ -337,6 +357,23 @@ func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
 		ev.add(Evidence{Signal: "bad-request-httpsys", Source: "error-page", Where: "body",
 			Detail: "http.sys HTTP 400 error page", Tier: TierStrong, Weight: 30, Probe: probePath})
 		r.IsIIS = true
+	}
+	// IIS Request Filtering / hidden-handler responses. Strings such as
+	// "request filtering module is configured to deny", "double escape
+	// sequence", sub-status "404.7/404.11/…", or the ASP.NET
+	// "This type of page is not served." are strongly IIS-specific.
+	if reReqFilter.MatchString(body) {
+		ev.add(Evidence{Signal: "iis-reqfilter", Source: "error-page", Where: "body",
+			Detail: "IIS Request Filtering / hidden-segment response", Snippet: snippet(reReqFilter.FindString(body), 80),
+			Tier: TierStrong, Weight: 45, Probe: probePath})
+		r.IsIIS = true
+	}
+	if reNotServed.MatchString(body) {
+		ev.add(Evidence{Signal: "aspnet-not-served", Source: "error-page", Where: "body",
+			Detail: "ASP.NET HttpForbiddenHandler ('This type of page is not served')",
+			Tier:   TierStrong, Weight: 35, Probe: probePath})
+		r.IsIIS = true
+		r.ASPNet = true
 	}
 	if reRuntimeErr.MatchString(body) && strings.Contains(body, "customErrors") {
 		r.ASPNet = true

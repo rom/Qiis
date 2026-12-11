@@ -72,6 +72,7 @@ Targets may also come from `--targets-file FILE` / `-iL FILE` (one per line,
 | `--no-front-layer` | skip CDN/WAF/proxy/load-balancer detection |
 | `--no-config-probes` | deep mode: skip config-exposure probes (`web.config`, `global.asax`) |
 | `--no-app-probes` | deep mode: skip app-endpoint probes (`/owa`, `/ecp`, `/_layouts`) |
+| `--no-behavior-probes` | deep mode: skip runtime-behaviour probes (cookieless session, request filtering) |
 
 Each toggle has a matching boolean config-file key (e.g. `no-vuln: true`).
 

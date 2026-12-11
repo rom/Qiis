@@ -19,6 +19,7 @@ fail-on: kev
 # no-front-layer: false   # skip CDN/WAF/proxy detection
 # no-config-probes: false # deep mode: skip web.config/global.asax probes
 # no-app-probes: false    # deep mode: skip /owa, /ecp, /_layouts probes
+# no-behavior-probes: false # deep mode: skip cookieless-session/request-filtering probes
 # no-progress: false      # disable the live progress line
 
 # Repeatable keys:

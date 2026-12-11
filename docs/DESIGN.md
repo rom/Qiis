@@ -70,7 +70,14 @@ lists the IIS-supporting signals, strongest first.
 Banner-independent IIS signals (useful when the `Server` header is stripped or
 spoofed): the IIS static-file **ETag** format (`"<hex>:<hex>"`), the canonical
 IIS **custom error page**, the IIS 7+ **detailed error page**, the http.sys
-error/bad-request pages, Windows auth offers, and an **NTLM type-2 decode**. The
+error/bad-request pages, the **`charset=us-ascii`** content type that the
+http.sys/IIS error stack emits (nginx/Apache/Kestrel use other charsets), the
+**Request Filtering** rejection pages (`404.5`–`404.18`, double-escape, URL/query
+too long), the ASP.NET **HttpForbiddenHandler** "this type of page is not served"
+response, the ASP.NET **cookieless-session** path behaviour (`/(S(token))/` is
+stripped and served where a control path 404s), the IIS **`Public`** OPTIONS
+header and classic static-file **verb set**, Windows auth offers, and an
+**NTLM type-2 decode**. The
 NTLM probe (deep mode) sends a standard, credential-free NTLM type-1 to
 endpoints that may use Windows Integrated Authentication; if the server replies
 with a type-2 CHALLENGE, Qiis decodes the NetBIOS/DNS names and the OS version
@@ -87,10 +94,15 @@ field, yielding a precise Windows build (e.g. `10.0.17763` → Windows Server
 - **Body / error pages** — `__VIEWSTATE`/`__EVENTVALIDATION`, the ASP.NET
   "Server Error in Application" Yellow Screen of Death (with .NET/ASP.NET
   versions), IIS default page titles and assets, http.sys error layouts.
-- **Behaviour (deep mode)** — `OPTIONS`/`Allow` (and WebDAV methods), a
-  guaranteed-404 error-page harvest, and read-only probes of `iisstart.htm`,
-  `welcome.png`, `/aspnet_client/`, `trace.axd`, `elmah.axd`, `WebResource.axd`,
-  `ScriptResource.axd`, `default.aspx`, `_vti_bin`.
+- **Behaviour (deep mode)** — `OPTIONS`/`Allow` (and WebDAV methods, the `Public`
+  header and the classic IIS verb set), a guaranteed-404 error-page harvest, the
+  cookieless-session path test (`/(S(token))/` vs a control directory), a
+  double-escape (`%252e`) and `/bin/` probe, over-long URL/query probes that trip
+  Request Filtering, and read-only probes of `iisstart.htm`, `welcome.png`,
+  `/aspnet_client/`, `trace.axd`, `elmah.axd`, `WebResource.axd`,
+  `ScriptResource.axd`, `default.aspx`, `_vti_bin`. All probes are read-only
+  GET/HEAD/OPTIONS; none sends an exploit payload. Toggle with
+  `--no-behavior-probes`.
 - **TLS** — certificate subject/issuer/validity captured by the probe client.
 
 ### Fingerprinting
