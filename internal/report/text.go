@@ -45,7 +45,7 @@ func sevColor(p painter, sev string) string {
 	}
 }
 
-func writeText(w io.Writer, res *scanner.ScanResult, color bool) error {
+func writeText(w io.Writer, res *scanner.ScanResult, color, verbose bool) error {
 	p := painter{on: color}
 	bw := &errWriter{w: w}
 
@@ -56,7 +56,7 @@ func writeText(w io.Writer, res *scanner.ScanResult, color bool) error {
 
 	for _, host := range res.Hosts {
 		for _, svc := range host.Services {
-			printService(bw, p, svc)
+			printService(bw, p, svc, verbose)
 		}
 	}
 
@@ -64,7 +64,20 @@ func writeText(w io.Writer, res *scanner.ScanResult, color bool) error {
 	return bw.err
 }
 
-func printService(bw *errWriter, p painter, svc scanner.ServiceResult) {
+// whyLine prints an indented, dimmed "why" line attributing a conclusion to
+// the evidence behind it (capped unless verbose shows the full table anyway).
+func whyLine(bw *errWriter, p painter, label string, reasons []string, verbose bool) {
+	if len(reasons) == 0 {
+		return
+	}
+	n := len(reasons)
+	if !verbose && n > 3 {
+		n = 3
+	}
+	bw.printf("    %s %s\n", p.c(cDim, "└ why "+label+":"), p.c(cDim, strings.Join(reasons[:n], "; ")))
+}
+
+func printService(bw *errWriter, p painter, svc scanner.ServiceResult, verbose bool) {
 	title := fmt.Sprintf("%s://%s:%d", svc.Scheme, svc.Host, svc.Port)
 	bw.printf("%s %s\n", p.c(cBold, "▶"), p.c(cBold, title))
 
@@ -97,13 +110,21 @@ func printService(bw *errWriter, p painter, svc scanner.ServiceResult) {
 
 	if r.IsIIS && len(r.IISWhy) > 0 {
 		max := len(r.IISWhy)
-		if max > 4 {
+		if !verbose && max > 4 {
 			max = 4
 		}
 		bw.printf("  %s %s\n", p.c(cDim, "why IIS:"), p.c(cDim, strings.Join(r.IISWhy[:max], "; ")))
 	}
+	if r.IsIIS && r.IISVersion != "" {
+		whyLine(bw, p, "version", r.WhyFor("version"), verbose)
+	}
 	if r.OS != "" {
-		bw.printf("  %s %s\n", p.c(cDim, "os:"), r.OS)
+		os := r.OS
+		if verbose && len(r.OSCandidates) > 1 {
+			os += p.c(cDim, "  (candidates: "+strings.Join(r.OSCandidates, ", ")+")")
+		}
+		bw.printf("  %s %s\n", p.c(cDim, "os:"), os)
+		whyLine(bw, p, "os", r.WhyFor("os"), verbose)
 	}
 	if r.ASPNet {
 		line := "ASP.NET"
@@ -117,9 +138,18 @@ func printService(bw *errWriter, p painter, svc scanner.ServiceResult) {
 			line += " — " + r.DotNetVer
 		}
 		bw.printf("  %s %s\n", p.c(cDim, "aspnet:"), p.c(cMag, line))
+		whyLine(bw, p, "aspnet", r.WhyFor("aspnet"), verbose)
 	}
 	if r.ASPClassic {
 		bw.printf("  %s %s\n", p.c(cDim, "classic-asp:"), "detected")
+	}
+	if r.App != "" {
+		app := r.App
+		if r.AppVersion != "" {
+			app += " " + r.AppVersion
+		}
+		bw.printf("  %s %s\n", p.c(cDim, "app:"), p.c(cMag, app))
+		whyLine(bw, p, "app", r.WhyFor("app"), verbose)
 	}
 	if r.FrontLayer != "" {
 		bw.printf("  %s %s\n", p.c(cDim, "front:"), r.FrontLayer)
@@ -166,6 +196,28 @@ func printService(bw *errWriter, p painter, svc scanner.ServiceResult) {
 			if f.Notes != "" {
 				bw.printf("      %s %s\n", p.c(cYellow, "note:"), p.c(cDim, f.Notes))
 			}
+		}
+	}
+
+	// Verbose: the complete evidence ledger, every signal that contributed to
+	// any conclusion, with its source, location, extracted value and weight.
+	if verbose && len(r.Evidence) > 0 {
+		bw.printf("  %s\n", p.c(cBold, "evidence:"))
+		for _, e := range r.Evidence {
+			loc := e.Source
+			if e.Where != "" {
+				loc += "/" + e.Where
+			}
+			head := fmt.Sprintf("[%s w%d] %s", e.Tier, e.Weight, e.Detail)
+			bw.printf("    %s %s\n", p.c(cDim, "·"), head)
+			meta := loc
+			if e.Data != "" {
+				meta += "  =  " + e.Data
+			}
+			if e.Probe != "" {
+				meta += "  @ " + e.Probe
+			}
+			bw.printf("      %s\n", p.c(cDim, meta))
 		}
 	}
 

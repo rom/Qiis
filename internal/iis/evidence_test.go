@@ -30,10 +30,11 @@ func TestIISWhyPopulated(t *testing.T) {
 }
 
 func TestIISETagEvidence(t *testing.T) {
+	// An IIS-format ETag is recorded as evidence, but it is a weak, spoofable
+	// signal: on its own it only reaches the "possible" band and must NOT
+	// declare the IIS verdict, otherwise IIS-specific vulnerabilities would
+	// fire against a server we are not actually confident is IIS.
 	r := Analyze(resp(200, map[string]string{"ETag": `"570f1f2e9b1d61:0"`}, nil, ""))
-	if !r.IsIIS {
-		t.Error("IIS ETag format alone should not be ignored")
-	}
 	foundEtag := false
 	for _, e := range r.Evidence {
 		if e.Signal == "etag-iis" {
@@ -41,7 +42,13 @@ func TestIISETagEvidence(t *testing.T) {
 		}
 	}
 	if !foundEtag {
-		t.Error("expected etag-iis evidence")
+		t.Error("expected etag-iis evidence to be recorded")
+	}
+	if r.IsIIS {
+		t.Errorf("a lone IIS-format ETag (conf %d, %s) must not assert the IIS verdict", r.Confidence, r.Band)
+	}
+	if r.Band != BandPossible {
+		t.Errorf("expected 'possible' band from a lone ETag, got %q (conf %d)", r.Band, r.Confidence)
 	}
 }
 

@@ -91,10 +91,32 @@ func finalize(r *Result, ev *evset, feats Features) {
 	// The IIS verdict rests on IIS-specific evidence only, so a cross-platform
 	// ASP.NET Core service on Kestrel is not mislabelled as IIS.
 	r.Confidence = ev.iisScore()
+
+	// Definitive indicators: a single confirming signal (weight >= 60), a
+	// product that only ever runs on IIS, classic ASP, or ASP.NET Framework.
+	// Each of these establishes IIS on its own even when the additive generic
+	// score is modest, so raise confidence to at least "likely" to keep the
+	// verdict and the reported confidence in agreement.
+	definitive := ev.hasConfirmedIIS() || isIISHostedApp(r.App) || r.ASPClassic || r.isFramework()
+	if definitive && r.Confidence < 70 {
+		r.Confidence = 70
+	}
 	r.Band = bandFor(r.Confidence)
 	r.IISWhy = ev.iisReasons()
-	if r.Confidence >= 50 || ev.hasConfirmedIIS() {
-		r.IsIIS = true
+
+	// The IIS verdict is authoritative here: it reflects the confidence band
+	// and the definitive indicators, and is deliberately NOT left set by the
+	// weaker per-signal analyzers (an IIS-shaped ETag, header wire-order, a
+	// Public header). When the evidence is only circumstantial — band below
+	// "likely" with no definitive indicator — the verdict is "not IIS" and the
+	// IIS-specific vulnerability correlation does not fire.
+	r.IsIIS = definitive || r.Confidence >= 50
+
+	// Protocol- and TLS-based version/OS inference. These only refine the
+	// version once IIS is already established, and only when the origin is not
+	// behind a front layer (which could terminate HTTP/2 or TLS itself).
+	if r.IsIIS && !r.Concealed {
+		inferVersionFromTransport(r, ev)
 	}
 
 	// OS inference from IIS version — but never clobber a precise OS already

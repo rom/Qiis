@@ -2,6 +2,38 @@ package iis
 
 import "sort"
 
+// demoteConfidence lowers a finding's confidence by one step, used when a front
+// layer makes a version-correlation lead less reliable. The lowest tier,
+// "unverified", means the lead is plausible but the observed version could not
+// be attributed to the origin.
+func demoteConfidence(conf string) string {
+	switch conf {
+	case "confirmed":
+		return "likely"
+	case "likely":
+		return "possible"
+	case "possible":
+		return "unverified"
+	default:
+		return "unverified"
+	}
+}
+
+// isSpeculativeBasis reports whether a finding rests only on version inference
+// (no end-to-end observed anchor). Such leads are suppressed behind a front
+// layer, where the observed version may be the edge's rather than the origin's.
+func isSpeculativeBasis(basis string) bool {
+	switch basis {
+	case "version-correlation":
+		return true
+	default:
+		// "config+version", "app+version-correlation", "behavior", "tls",
+		// "header", "front-layer-fingerprint", "config" all rest on something
+		// observed end-to-end and are kept.
+		return false
+	}
+}
+
 // severityRank orders severities for sorting (higher = more severe).
 func severityRank(s string) int {
 	switch s {
@@ -39,6 +71,7 @@ func correlate(r *Result) {
 	entries = append(entries, extraEntries...)
 
 	seen := map[string]bool{}
+	demoted := 0
 	for _, e := range entries {
 		if e.Applies == nil {
 			continue
@@ -48,6 +81,18 @@ func correlate(r *Result) {
 			continue
 		}
 		seen[e.ID] = true
+		// False-positive reduction: behind a front layer (CDN/WAF/proxy) the
+		// version banners we see usually belong to the edge, not the origin, so
+		// a pure version-correlation lead is unreliable. Rather than hide it, keep
+		// it but demote its confidence one step and annotate why, so nothing is
+		// silently dropped. Findings anchored on an end-to-end observation
+		// (exposed config, live behaviour, the hosted app, TLS, or a header) are
+		// left at full confidence.
+		if r.Concealed && isSpeculativeBasis(basis) {
+			conf = demoteConfidence(conf)
+			reasons = append(reasons, "Behind a front layer (CDN/WAF/proxy): the version seen may be the edge's, not the origin's — confidence reduced; verify against the origin")
+			demoted++
+		}
 		r.Vulns = append(r.Vulns, Finding{
 			ID:          e.ID,
 			Title:       e.Title,
@@ -64,6 +109,10 @@ func correlate(r *Result) {
 			Remediation: e.Remediation,
 			Notes:       e.Notes,
 		})
+	}
+	if demoted > 0 {
+		r.addNote("A front layer was detected; " + itoa(demoted) +
+			" version-correlation vulnerability lead(s) had their confidence reduced (the version seen may be the edge's, not the origin's). Re-scan with direct origin access to confirm them.")
 	}
 
 	sort.SliceStable(r.Vulns, func(i, j int) bool {

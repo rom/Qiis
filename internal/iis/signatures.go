@@ -313,6 +313,14 @@ func analyzeCookies(resp *probe.Response, ev *evset, r *Result, probePath string
 				Tier: TierStrong, Weight: 45, Probe: probePath})
 			r.ASPClassic = true
 			r.IsIIS = true
+		case upper == "ARRAFFINITY" || upper == "ARRAFFINITYSAMESITE":
+			// Application Request Routing / Azure App Service affinity cookie,
+			// set by the ARR load balancer in front of IIS worker instances.
+			ev.add(Evidence{Signal: "arr-affinity-cookie", Source: "cookie", Where: "Set-Cookie",
+				Detail: "ARRAffinity cookie — IIS Application Request Routing / Azure App Service affinity", Data: name,
+				Tier: TierStrong, Weight: 30, Probe: probePath})
+			r.addModule(Module{Name: "Application Request Routing (ARR)", Detail: "affinity cookie", Source: "cookie", Tier: TierStrong})
+			r.IsIIS = true
 		}
 	}
 }

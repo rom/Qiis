@@ -64,8 +64,30 @@ mislabelled as IIS. ASP.NET *Framework* signals contribute modestly because the
 Framework only runs on Windows/IIS. A service is reported as IIS at IIS-score
 ≥ 50, or when any single confirming signal (weight ≥ 60, e.g. a
 `Microsoft-IIS/x.y` banner, a canonical IIS error page, or a decoded NTLM
-type-2) is present. Each result's `iis_evidence` (`why IIS:` in text output)
-lists the IIS-supporting signals, strongest first.
+type-2) is present. Beyond the score, three indicators establish IIS on their
+own because the technology only ever runs there, and they raise confidence to at
+least "likely" so the verdict and the reported number agree: an IIS-hosted
+product (Exchange, SharePoint, Outlook Web App), classic ASP, and ASP.NET
+Framework. The verdict is **authoritative** — it is computed once in `finalize`
+from the band and these indicators, and is deliberately *not* left set by the
+weaker per-signal analyzers. So a server whose only evidence is circumstantial
+(an IIS-shaped ETag, the header wire-order, a `Public` OPTIONS header) lands in
+the `possible` band and is reported as **not IIS**, which in turn means the
+IIS-specific vulnerability correlation does not fire against it. This keeps
+false positives low: no IIS CVE is attributed to a host we are not actually
+confident is IIS. (ASP.NET- and app-specific findings remain tied to their own
+detection, since ASP.NET Framework and Exchange/SharePoint are themselves
+conclusive IIS evidence.)
+
+Each result's `iis_evidence` (`why IIS:` in text output) lists the
+IIS-supporting signals, strongest first. The text report also attributes every
+*other* conclusion to its evidence with a `└ why …:` line under the verdict,
+OS, ASP.NET and hosted-app lines (`Result.WhyFor(kind)` filters the evidence
+ledger by the signals that can support each conclusion). Verbose output (`-v`)
+appends the full per-service evidence ledger — every signal with its tier,
+weight, source, location, extracted value and originating probe — and the GUI
+shows the same ledger in a collapsible "Evidence" block. The complete ledger is
+always present in the JSON/structured formats.
 
 Banner-independent IIS signals (useful when the `Server` header is stripped or
 spoofed): the IIS static-file **ETag** format (`"<hex>:<hex>"`), the canonical
@@ -145,6 +167,12 @@ header order).
   precise ASP.NET servicing build disclosed on the error page
   (`ASP.NET Version:4.8.4515.0`) is mapped to the exact Framework release
   (`preciseDotNetForASPNetBuild`: 4.6/4.6.1/4.6.2/4.7/4.7.1/4.7.2/4.8/4.8.1).
+- **Transport → version/OS** (`inferVersionFromTransport`, only for a confirmed
+  IIS that is *not* behind a front layer): a direct **HTTP/2** response implies
+  IIS 10.0 / Windows Server 2016+ (HTTP/2 shipped in IIS 10); an HTTP/2 response
+  that contradicts a sub-10 banner is flagged as a possible spoof. A **TLS 1.3**
+  handshake implies Windows Server 2022 / Windows 11+ (Schannel gained TLS 1.3
+  there), narrowing the OS candidates without overriding a precise NTLM pin.
 
 ## Vulnerability correlation
 
@@ -159,6 +187,23 @@ observed configuration (e.g. a live `trace.axd`). The `MatchBasis` and
 `Confidence` fields make that explicit, and NemesIIS-class entries carry a note
 that the patch level is not remotely observable.
 
+**False-positive controls.** IIS-server CVEs gate on the authoritative
+`r.IsIIS` verdict, so none fire unless the service actually reached the IIS
+threshold (band ≥ likely or a conclusive indicator) — a host identified only by
+circumstantial evidence gets no IIS findings at all. Beyond that, predicates are
+written to match only affected products: Framework-only CVEs gate on
+`isFramework()` (never ASP.NET Core), and version-range CVEs gate on the
+detected IIS version. HTTP/2-specific entries
+(e.g. Rapid Reset, CVE-2023-44487) require HTTP/2 to have actually been
+negotiated rather than firing on any Microsoft stack. Finally, when a front
+layer conceals the origin (`r.Concealed`), `correlate()` keeps findings whose
+basis is a pure `version-correlation` but **demotes their confidence** one step
+(`demoteConfidence`: confirmed→likely→possible→`unverified`) and appends an
+evidence line explaining the banner may be the edge's, not the origin's;
+findings anchored on an end-to-end observation (exposed config, live behaviour,
+the hosted app, TLS, or a header) keep full confidence. A note names how many
+leads were demoted, so nothing is silently dropped.
+
 ### External feeds
 
 `ImportFeed` accepts the native `qiis-vuln-feed/1` schema (declarative
@@ -169,7 +214,10 @@ catalogue and participate in correlation exactly like built-ins.
 
 Every format serialises the one `ScanResult` (meta, hosts[].services[],
 summary). `--oA` writes the whole bundle from a single scan. The HTML report and
-the web GUI render from the same JSON the API returns.
+the web GUI render from the same JSON the API returns. The web server also keeps
+the most recent scans (an in-memory, bounded, mutex-guarded ring of
+`ScanResult`s) and exposes them under `/api/history*`, which the GUI's History
+tab lists and re-renders with the same renderer as a live scan.
 
 ## Safety posture
 

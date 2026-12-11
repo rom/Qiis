@@ -32,7 +32,8 @@ based, additive, auditable detection.
   with `Date` last, unlike Apache/nginx which send `Date` first) captured over a
   dedicated HTTP/1.1 connection, the **`.aspx`/`.asp` handler-mapping**
   differential (a mapped extension behaves unlike a static file), the
-  **`Content-Location`** default-document header, default start
+  **`Content-Location`** default-document header, the **`ARRAffinity`** cookie
+  (ARR / Azure App Service in front of IIS), default start
   pages/assets, `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and
   ASP.NET cookies, `__VIEWSTATE`, Yellow-Screen-of-Death pages, read-only active
   probes of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …),
@@ -42,13 +43,23 @@ based, additive, auditable detection.
 - **A principled IIS verdict** — the "is this IIS?" confidence is built from
   *IIS-specific* evidence only (so a cross-platform ASP.NET Core app on Kestrel
   is **not** mislabelled), and every result explains *why* it was judged IIS.
+  The verdict is authoritative: a host backed only by circumstantial evidence
+  stays in the `possible` band and is reported **not IIS**, which suppresses the
+  IIS-specific CVEs for it.
+- **Explained conclusions** — the version, OS, ASP.NET and hosted-app lines each
+  carry a `why …:` attribution to the evidence behind them, and `-v` prints the
+  complete per-service evidence ledger (every signal with its tier, weight,
+  source, value and probe); the GUI shows the same ledger in a collapsible block.
 - **Version & OS fingerprinting** — maps the IIS version to the Windows
   release; **infers the IIS version from the NTLM-disclosed Windows build** when
   the `Server` banner is stripped; resolves the exact Windows feature update
   (e.g. build `10.0.19045` → Windows 10 22H2, `10.0.20348` → Server 2022) from
   the NTLM OS field; and pins the precise **.NET Framework** release (4.6/4.7/4.8…)
   from the ASP.NET build string on the error page, not just the ambiguous
-  `X-AspNet-Version` header.
+  `X-AspNet-Version` header. Transport facts narrow it further: a direct
+  **HTTP/2** response implies **IIS 10 / Server 2016+**, and a **TLS 1.3**
+  handshake implies **Windows Server 2022 / 11+** (Schannel) — both gated to
+  non-fronted origins.
 - **Module & extension discovery** — ASP.NET (Framework/Core/MVC/AJAX/WebForms),
   WebDAV, ARR, OWIN, Windows Authentication, Forms Authentication, FrontPage,
   directory browsing, exposed `trace.axd` / `elmah.axd`, and more.
@@ -62,6 +73,13 @@ based, additive, auditable detection.
   (featured 2026 CVEs, classic HTTP.sys / WebDAV / ASP.NET flaws, Exchange and
   SharePoint RCE chains, TLS weaknesses, dangerous HTTP methods, and
   configuration exposures) plus external feeds (`qiis-vuln-feed/1` or OSV).
+- **Low false positives** — findings are LEADS, never confirmed exploitation,
+  and every match says what it rests on (`match_basis`) with a confidence.
+  Framework-only CVEs never match ASP.NET Core; HTTP/2-specific CVEs
+  (e.g. Rapid Reset) only match when HTTP/2 was actually negotiated; and behind
+  a front layer the unreliable **version-correlation leads are confidence-demoted**
+  (down to `unverified`, since the version seen may be the edge's, not the
+  origin's) and annotated, rather than silently dropped.
 - **Live progress** — a stderr progress line shows addresses scanned vs. total
   with running IIS/ASP.NET/finding counts; toggle with `--no-progress`.
 - **Feature toggles** — turn individual aspects of the check on/off
@@ -126,8 +144,9 @@ qiis --mode deep --fail-on kev https://intranet.example.com
 ```bash
 # Browser GUI + JSON API on http://127.0.0.1:8088/
 # In-browser settings for mode (deep by default), behaviour probes and theme
-# (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console).
-qiis --web
+# (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console),
+# plus a History tab of prior scans (add --history-file PATH to persist it).
+qiis --web --history-file ./qiis-history.json
 ```
 
 ## How detection works
@@ -135,7 +154,11 @@ qiis --web
 Detection is **evidence-based and additive**. Each matched signal contributes a
 weighted `Evidence` record; the confidence is the capped sum (0–100), mapped to
 bands: **confirmed ≥ 70**, **likely ≥ 50**, **possible ≥ 25**, else **none**. A
-service is reported as IIS at confidence ≥ 50 (or on any confirmed signal).
+service is reported as IIS at the **likely** band or above, or on any single
+confirmed signal, or on a conclusive indicator (an IIS-only product, classic
+ASP, or ASP.NET Framework). This verdict is authoritative and gates the
+IIS-specific vulnerability correlation, so a host we are not confident is IIS is
+never credited with IIS CVEs.
 
 Each finding carries a **match basis** (`version-correlation`, `config`,
 `behavior`, `header`, …) and a **confidence** so you can tell a configuration
