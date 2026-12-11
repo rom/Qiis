@@ -22,20 +22,52 @@ based, additive, auditable detection.
 ## Highlights
 
 - **Many ways to detect IIS** — `Server` banners, `X-Powered-By`, Windows auth
-  (NTLM/Negotiate), http.sys error pages, default start pages/assets,
-  `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and ASP.NET cookies,
-  `__VIEWSTATE`, Yellow-Screen-of-Death error pages, and read-only active probes
-  of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …).
+  (NTLM/Negotiate), the **IIS static-file ETag format**, **canonical IIS custom
+  error pages** and the **IIS 7+ detailed-error page**, http.sys error pages, the
+  **`charset=us-ascii`** error content type, **Request Filtering** rejection pages
+  (double-escape, URL/query too long), the ASP.NET **HttpForbiddenHandler** "page
+  not served" response, the ASP.NET **cookieless-session** path behaviour, the
+  OPTIONS **`Public`** header and classic IIS **verb set**, the **response
+  header wire-order** (IIS emits `Date`/`Server` after the entity headers, often
+  with `Date` last, unlike Apache/nginx which send `Date` first) captured over a
+  dedicated HTTP/1.1 connection, the **`.aspx`/`.asp` handler-mapping**
+  differential (a mapped extension behaves unlike a static file), the
+  **`Content-Location`** default-document header, default start
+  pages/assets, `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and
+  ASP.NET cookies, `__VIEWSTATE`, Yellow-Screen-of-Death pages, read-only active
+  probes of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …),
+  and an **NTLM type-2 decode** that confirms Windows and pins the exact OS build
+  (and can reveal the AD/NetBIOS names). Many of these are **banner-independent**,
+  so a stripped or spoofed `Server` header does not hide the server.
+- **A principled IIS verdict** — the "is this IIS?" confidence is built from
+  *IIS-specific* evidence only (so a cross-platform ASP.NET Core app on Kestrel
+  is **not** mislabelled), and every result explains *why* it was judged IIS.
 - **Version & OS fingerprinting** — maps the IIS version to the Windows
-  release, and `X-AspNet-Version` / error-page strings to the .NET branch.
+  release; **infers the IIS version from the NTLM-disclosed Windows build** when
+  the `Server` banner is stripped; resolves the exact Windows feature update
+  (e.g. build `10.0.19045` → Windows 10 22H2, `10.0.20348` → Server 2022) from
+  the NTLM OS field; and pins the precise **.NET Framework** release (4.6/4.7/4.8…)
+  from the ASP.NET build string on the error page, not just the ambiguous
+  `X-AspNet-Version` header.
 - **Module & extension discovery** — ASP.NET (Framework/Core/MVC/AJAX/WebForms),
   WebDAV, ARR, OWIN, Windows Authentication, Forms Authentication, FrontPage,
   directory browsing, exposed `trace.axd` / `elmah.axd`, and more.
 - **Front-layer awareness** — identifies CDNs, WAFs, reverse proxies and load
   balancers (Cloudflare, Akamai, Imperva, F5 BIG-IP, NetScaler, …) and flags
   when the origin may be concealed.
-- **Vulnerability catalogue** — a built-in, data-driven knowledge base plus
-  external feeds (`qiis-vuln-feed/1` or OSV).
+- **Hosted-application detection** — identifies IIS-hosted products with heavy
+  CVE histories (Microsoft Exchange / OWA / ECP, SharePoint) so their CVEs
+  (ProxyLogon, ProxyShell, ProxyNotShell, ToolShell, …) can be correlated.
+- **Vulnerability catalogue** — a large built-in, data-driven knowledge base
+  (featured 2026 CVEs, classic HTTP.sys / WebDAV / ASP.NET flaws, Exchange and
+  SharePoint RCE chains, TLS weaknesses, dangerous HTTP methods, and
+  configuration exposures) plus external feeds (`qiis-vuln-feed/1` or OSV).
+- **Live progress** — a stderr progress line shows addresses scanned vs. total
+  with running IIS/ASP.NET/finding counts; toggle with `--no-progress`.
+- **Feature toggles** — turn individual aspects of the check on/off
+  (`--no-vuln`, `--no-tls-checks`, `--no-app-detect`, `--no-front-layer`,
+  `--no-config-probes`, `--no-app-probes`, `--no-behavior-probes`), from the CLI
+  or the config file.
 
 ### Featured 2026 CVEs
 
@@ -58,20 +90,27 @@ Requires **Go 1.24+**. Zero third-party dependencies (standard library only).
 ```bash
 git clone https://github.com/rom/Qiis
 cd Qiis
-make build        # produces ./qiis
+make build                      # produces ./bin/qiis
+make run ARGS="--mode deep example.com"   # build then run
 # or:
-go build -o qiis ./cmd/qiis
+go build -o bin/qiis ./cmd/qiis
 ```
 
 ## Quick start
 
 ```bash
+# Deep mode (read-only active probes) is the default
 qiis example.com
 ```
 
 ```bash
-# Deep mode across specific ports, HTML report
-qiis --mode deep --ports 80,443,8080 --format html --out report.html example.com
+# Passive detection only (no active probes)
+qiis --mode detect example.com
+```
+
+```bash
+# Specific ports, HTML report
+qiis --ports 80,443,8080 --format html --out report.html example.com
 ```
 
 ```bash
@@ -86,6 +125,8 @@ qiis --mode deep --fail-on kev https://intranet.example.com
 
 ```bash
 # Browser GUI + JSON API on http://127.0.0.1:8088/
+# In-browser settings for mode (deep by default), behaviour probes and theme
+# (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console).
 qiis --web
 ```
 

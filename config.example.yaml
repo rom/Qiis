@@ -12,6 +12,16 @@ rate: 20
 format: text
 fail-on: kev
 
+# Feature toggles — set true to disable an aspect of the check:
+# no-vuln: false          # skip vulnerability correlation
+# no-tls-checks: false    # skip TLS certificate/protocol inspection
+# no-app-detect: false    # skip Exchange/SharePoint detection
+# no-front-layer: false   # skip CDN/WAF/proxy detection
+# no-config-probes: false # deep mode: skip web.config/global.asax probes
+# no-app-probes: false    # deep mode: skip /owa, /ecp, /_layouts probes
+# no-behavior-probes: false # deep mode: skip cookieless-session/request-filtering probes
+# no-progress: false      # disable the live progress line
+
 # Repeatable keys:
 # header: "X-Api-Key: secret"
 # header: "X-Env: staging"
@@ -21,4 +31,5 @@ fail-on: kev
 
 # Web GUI (used with --web):
 listen: 127.0.0.1:8088
+# web-port: 8088          # just the port (host defaults to 127.0.0.1)
 # web-auth: admin:changeme

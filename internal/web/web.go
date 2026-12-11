@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rom/qiis/internal/iis"
 	"github.com/rom/qiis/internal/portspec"
 	"github.com/rom/qiis/internal/scanner"
 	"github.com/rom/qiis/internal/target"
@@ -73,6 +74,11 @@ type scanRequest struct {
 	TLS      string `json:"tls"`
 	Follow   bool   `json:"follow"`
 	Insecure bool   `json:"insecure"`
+	// Feature toggles (default on). Pointers so an omitted field keeps the
+	// server-side default rather than being read as false.
+	Behavior  *bool `json:"behavior,omitempty"`
+	Vulns     *bool `json:"vulns,omitempty"`
+	AppDetect *bool `json:"app_detect,omitempty"`
 }
 
 func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
@@ -107,10 +113,11 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts := s.base
-	if req.Mode == string(scanner.ModeDeep) {
-		opts.Mode = scanner.ModeDeep
-	} else {
+	// Deep mode is the default; only an explicit "detect" opts out.
+	if req.Mode == string(scanner.ModeDetect) {
 		opts.Mode = scanner.ModeDetect
+	} else {
+		opts.Mode = scanner.ModeDeep
 	}
 	if req.TLS != "" {
 		opts.TLS = req.TLS
@@ -122,6 +129,23 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			opts.Ports = ps
 		}
 	}
+
+	// Start from the full feature set (so a single override does not zero the
+	// rest) and apply any explicit toggles from the request.
+	feats := s.base.Features
+	if feats == (iis.Features{}) {
+		feats = iis.DefaultFeatures()
+	}
+	if req.Behavior != nil {
+		feats.BehaviorProbes = *req.Behavior
+	}
+	if req.Vulns != nil {
+		feats.Vulns = *req.Vulns
+	}
+	if req.AppDetect != nil {
+		feats.AppDetect = *req.AppDetect
+	}
+	opts.Features = feats
 
 	sc, err := scanner.New(opts)
 	if err != nil {

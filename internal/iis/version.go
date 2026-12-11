@@ -66,3 +66,8 @@ func (r *Result) iisEquals(v string) bool {
 func (r *Result) isFramework() bool {
 	return r.ASPNet && r.ASPNetKind == "framework"
 }
+
+// containsFold reports whether s contains sub, ignoring case.
+func containsFold(s, sub string) bool {
+	return strings.Contains(strings.ToLower(s), strings.ToLower(sub))
+}

@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"sort"
@@ -46,11 +47,19 @@ type Options struct {
 	VHost              string
 	Recorder           probe.Recorder
 	Logf               func(format string, args ...any)
+
+	// Features toggles which aspects of each service check run.
+	Features iis.Features
+
+	// Progress, when non-nil and ShowProgress is set, receives a live
+	// single-line progress indicator (typically os.Stderr).
+	Progress     io.Writer
+	ShowProgress bool
 }
 
 func (o *Options) withDefaults() {
 	if o.Mode == "" {
-		o.Mode = ModeDetect
+		o.Mode = ModeDeep
 	}
 	if o.TLS == "" {
 		o.TLS = "auto"
@@ -69,6 +78,9 @@ func (o *Options) withDefaults() {
 	}
 	if o.UserAgent == "" {
 		o.UserAgent = version.UserAgent()
+	}
+	if o.Features == (iis.Features{}) {
+		o.Features = iis.DefaultFeatures()
 	}
 }
 
@@ -152,11 +164,14 @@ func (s *Scanner) Run(ctx context.Context, endpoints []target.Endpoint, rawTarge
 	results := make([]ServiceResult, len(jobs))
 	sem := make(chan struct{}, s.opts.Concurrency)
 	perHost := newPerHostGate(s.opts.PerHostConcurrency)
+	prog := newProgress(s.opts.Progress, len(jobs), s.opts.ShowProgress)
 	var wg sync.WaitGroup
 
 	for i, j := range jobs {
 		select {
 		case <-ctx.Done():
+			wg.Wait()
+			prog.finish()
 			return nil, ctx.Err()
 		default:
 		}
@@ -173,9 +188,11 @@ func (s *Scanner) Run(ctx context.Context, endpoints []target.Endpoint, rawTarge
 			}
 			s.limiter.wait(ctx)
 			results[idx] = s.scanService(ctx, jb.ep, jb.port)
+			prog.completed(results[idx])
 		}(i, j)
 	}
 	wg.Wait()
+	prog.finish()
 
 	return s.aggregate(results, rawTargets, start), nil
 }
@@ -211,9 +228,9 @@ func (s *Scanner) scanService(ctx context.Context, ep target.Endpoint, port int)
 
 	// Analyse.
 	if s.opts.Mode == ModeDeep {
-		sr.IIS = iis.AnalyzeDeep(ctx, base, &fetcher{c: s.client, lim: s.limiter}, resp)
+		sr.IIS = iis.AnalyzeDeepWith(ctx, base, &fetcher{c: s.client, lim: s.limiter}, resp, s.opts.Features)
 	} else {
-		sr.IIS = iis.Analyze(resp)
+		sr.IIS = iis.AnalyzeWith(resp, s.opts.Features)
 	}
 	s.opts.logf("%s: IIS=%v band=%s conf=%d aspnet=%v findings=%d",
 		rootURL, sr.IIS.IsIIS, sr.IIS.Band, sr.IIS.Confidence, sr.IIS.ASPNet, len(sr.IIS.Vulns))
@@ -314,6 +331,17 @@ func (f *fetcher) Get(ctx context.Context, url string) (*probe.Response, error) 
 func (f *fetcher) Options(ctx context.Context, url string) (*probe.Response, error) {
 	f.lim.wait(ctx)
 	return f.c.Options(ctx, url)
+}
+
+func (f *fetcher) Request(ctx context.Context, method, url string, header http.Header) (*probe.Response, error) {
+	f.lim.wait(ctx)
+	return f.c.Do(ctx, method, url, header)
+}
+
+func (f *fetcher) HeaderOrder(ctx context.Context, url string) ([]string, error) {
+	f.lim.wait(ctx)
+	order, _, err := f.c.HeaderOrder(ctx, url)
+	return order, err
 }
 
 func hostPort(host string, port int, scheme string) string {
