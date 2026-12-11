@@ -1,0 +1,24 @@
+# Qiis configuration (YAML subset: flat key: value, inline [a, b] lists,
+# repeated keys). CLI flags override values set here.
+
+mode: deep
+tls: auto
+ports: "80,443,8080,8443"
+follow: true
+insecure: false
+timeout: 10s
+concurrency: 40
+rate: 20
+format: text
+fail-on: kev
+
+# Repeatable keys:
+# header: "X-Api-Key: secret"
+# header: "X-Env: staging"
+# vuln-feed: feeds/iis-2026.json
+# target: example.com
+# target: 10.0.0.0/28
+
+# Web GUI (used with --web):
+listen: 127.0.0.1:8088
+# web-auth: admin:changeme

@@ -1,2 +1,136 @@
 # Qiis
-Quick IIS checker. Try to find out if a site is not patched yet
+
+**Quick IIS checker** — detect Microsoft **IIS**, **classic ASP**, **ASP.NET**
+(Framework *and* Core) and the underlying **.NET / Windows** version on web
+services, enumerate modules and extensions, and correlate what it finds against
+a catalogue of IIS/ASP.NET/HTTP.sys vulnerabilities — including the December
+2026 **NemesIIS** chain and the other actively-exploited IIS flaws.
+
+Qiis is a single, dependency-free Go binary with a CLI, a browser GUI, and
+machine-readable output (JSON / XML / CSV / SARIF / NDJSON / HTML). It is built
+in the spirit of [Qphpscanner](https://github.com/rom/Qphpscanner): evidence-
+based, additive, auditable detection.
+
+> ⚠️ **Authorised use only.** Qiis issues ordinary, **read-only** HTTP requests
+> (GET/HEAD/OPTIONS) and **never sends exploit payloads**. Vulnerability
+> findings are **leads** derived from version correlation and configuration
+> exposure — *not* confirmed exploitation. Always verify patch levels against
+> the vendor advisory, and only scan systems you are authorised to test.
+
+---
+
+## Highlights
+
+- **Many ways to detect IIS** — `Server` banners, `X-Powered-By`, Windows auth
+  (NTLM/Negotiate), http.sys error pages, default start pages/assets,
+  `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and ASP.NET cookies,
+  `__VIEWSTATE`, Yellow-Screen-of-Death error pages, and read-only active probes
+  of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …).
+- **Version & OS fingerprinting** — maps the IIS version to the Windows
+  release, and `X-AspNet-Version` / error-page strings to the .NET branch.
+- **Module & extension discovery** — ASP.NET (Framework/Core/MVC/AJAX/WebForms),
+  WebDAV, ARR, OWIN, Windows Authentication, Forms Authentication, FrontPage,
+  directory browsing, exposed `trace.axd` / `elmah.axd`, and more.
+- **Front-layer awareness** — identifies CDNs, WAFs, reverse proxies and load
+  balancers (Cloudflare, Akamai, Imperva, F5 BIG-IP, NetScaler, …) and flags
+  when the origin may be concealed.
+- **Vulnerability catalogue** — a built-in, data-driven knowledge base plus
+  external feeds (`qiis-vuln-feed/1` or OSV).
+
+### Featured 2026 CVEs
+
+| CVE | What | Qiis detection |
+|-----|------|----------------|
+| **CVE-2026-142748** (NemesIIS) | Pre-auth RCE in IIS + ASP.NET **Framework** (logic chain), Win Server 2012–2025 | IIS + ASP.NET Framework (not Core) correlation; flagged **critical / KEV** |
+| **CVE-2026-105519** | Improper path-equivalence resolution RCE in IIS; targets Forms-Auth + access rules | IIS + (Forms Authentication) correlation; **high / KEV** |
+| **CVE-2026-145717** | Public sources attribute this id to **F5 BIG-IP APM** (not IIS) | Flagged only when an **F5 front layer** is seen ahead of the origin, with a provenance caveat |
+
+Background on the NemesIIS chain:
+<https://www.slcyber.io/research/nemesiis> ·
+<https://www.slcyber.io/research/nemesiis-writeup>
+
+---
+
+## Install / build
+
+Requires **Go 1.24+**. Zero third-party dependencies (standard library only).
+
+```bash
+git clone https://github.com/rom/Qiis
+cd Qiis
+make build        # produces ./qiis
+# or:
+go build -o qiis ./cmd/qiis
+```
+
+## Quick start
+
+```bash
+qiis example.com
+```
+
+```bash
+# Deep mode across specific ports, HTML report
+qiis --mode deep --ports 80,443,8080 --format html --out report.html example.com
+```
+
+```bash
+# TLS everywhere, JSON to a file, a /28 of hosts
+qiis --tls on --format json --out scan.json 10.0.0.0/28
+```
+
+```bash
+# Fail CI if any CISA-KEV finding is present
+qiis --mode deep --fail-on kev https://intranet.example.com
+```
+
+```bash
+# Browser GUI + JSON API on http://127.0.0.1:8088/
+qiis --web
+```
+
+## How detection works
+
+Detection is **evidence-based and additive**. Each matched signal contributes a
+weighted `Evidence` record; the confidence is the capped sum (0–100), mapped to
+bands: **confirmed ≥ 70**, **likely ≥ 50**, **possible ≥ 25**, else **none**. A
+service is reported as IIS at confidence ≥ 50 (or on any confirmed signal).
+
+Each finding carries a **match basis** (`version-correlation`, `config`,
+`behavior`, `header`, …) and a **confidence** so you can tell a configuration
+fact (e.g. an exposed `trace.axd`) from a version-correlation lead (e.g. "this
+IIS/ASP.NET build *may* be affected by NemesIIS; confirm the KB").
+
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture and
+[`docs/USAGE.md`](docs/USAGE.md) for every flag.
+
+## Output formats
+
+`text` (default, coloured on a TTY), `json`, `xml`, `csv`, `sarif` (2.1.0),
+`ndjson`, `html`. `--oA BASE` writes `BASE.{json,xml,csv,sarif,txt,html}` in one
+run.
+
+## External vulnerability feeds
+
+Merge your own entries over the built-in catalogue:
+
+```bash
+qiis --vuln-feed ./my-feed.json --vuln-feed https://example.com/osv.json example.com
+```
+
+The native schema (`qiis-vuln-feed/1`) supports declarative applicability rules
+(require IIS/ASP.NET, version ranges, required modules, front-layer match). OSV
+records are also accepted and surface as version-correlation leads on IIS
+services. See [`docs/vuln-feed.example.json`](docs/vuln-feed.example.json).
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0`  | success |
+| `2`  | usage / configuration / scan error |
+| `3`  | a finding met the `--fail-on` threshold |
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

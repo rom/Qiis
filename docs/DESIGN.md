@@ -1,0 +1,118 @@
+# Qiis design
+
+Qiis is a dependency-free Go tool (standard library only, Go 1.24+) that detects
+Microsoft IIS / classic ASP / ASP.NET / .NET on web services and correlates the
+result against a vulnerability catalogue. It follows the same philosophy as
+Qphpscanner: evidence-based, additive, auditable detection, with one document
+model feeding every output format.
+
+## Package layout
+
+```
+cmd/qiis            CLI: flag parsing, config merge, feed loading, output, web mode
+internal/version    build metadata and User-Agent
+internal/target     target parsing/expansion (URL, host:port, IP, CIDR, range, wildcard)
+internal/portspec   port-spec parsing ("80,443,8000-8100", named sets)
+internal/probe      the HTTP(S) client framework: bounded, redirect-aware,
+                    TLS capture, retries, a Recorder hook, and TCP connect checks
+internal/webserver  front-layer detection (CDN / WAF / reverse proxy / load balancer)
+internal/iis        the core: IIS/ASP.NET/.NET detection, fingerprinting,
+                    module discovery, deep probes, and vulnerability correlation
+internal/scanner    orchestration: worker pool, rate limiting, per-host gating,
+                    aggregation into a ScanResult
+internal/report     text / json / xml / csv / sarif / ndjson / html renderers
+internal/config     small YAML-subset config parser (CLI parity)
+internal/web        embedded single-page GUI plus JSON API
+```
+
+Dependencies flow one way: `iis` imports `probe` and `webserver`; `scanner`
+imports `iis`, `probe`, `target`, `portspec`; `report` and `web` import
+`scanner`; `cmd` wires everything together.
+
+## Pipeline
+
+```
+targets ──target.Parse──▶ endpoints ──(× ports)──▶ jobs
+  job ──probe.Connect──▶ (open?) ──client.Get(root)──▶ root response
+      ──iis.Analyze / iis.AnalyzeDeep──▶ Result
+  Results ──aggregate by host──▶ ScanResult ──report.Write──▶ output
+```
+
+A bounded worker pool (`--concurrency`) runs per-service work. A global token
+bucket (`--rate`) and an optional per-host gate (`--per-host-concurrency`) keep
+scans polite; `--jitter` adds a random pre-request delay. Redirects are followed
+manually so every hop's headers and cookies become evidence.
+
+## Detection model
+
+Detection is evidence-based and additive. Each matched signal adds a weighted
+`Evidence` record (signal id, source, where, data, snippet, tier, weight,
+probe). Confidence is the capped sum of weights (0–100):
+
+| Band | Score |
+|------|-------|
+| confirmed | ≥ 70 |
+| likely | ≥ 50 |
+| possible | ≥ 25 |
+| none | < 25 |
+
+A service is reported as IIS at confidence ≥ 50, or when any confirmed signal
+(e.g. a `Microsoft-IIS/x.y` banner) is present.
+
+### Signal sources
+
+- **Headers** — `Server` (IIS version, Kestrel, Microsoft-HTTPAPI), `X-Powered-By`
+  (ASP.NET, ARR, OWIN), `X-AspNet-Version`, `X-AspNetMvc-Version`,
+  `X-SourceFiles`, `MS-Author-Via`/`DAV`, `WWW-Authenticate` (NTLM/Negotiate).
+- **Cookies** — `ASP.NET_SessionId`, `.ASPXAUTH`, `.ASPXANONYMOUS`,
+  `__RequestVerificationToken`, `.AspNetCore.*`, `ASPSESSIONID*` (classic ASP).
+- **Body / error pages** — `__VIEWSTATE`/`__EVENTVALIDATION`, the ASP.NET
+  "Server Error in Application" Yellow Screen of Death (with .NET/ASP.NET
+  versions), IIS default page titles and assets, http.sys error layouts.
+- **Behaviour (deep mode)** — `OPTIONS`/`Allow` (and WebDAV methods), a
+  guaranteed-404 error-page harvest, and read-only probes of `iisstart.htm`,
+  `welcome.png`, `/aspnet_client/`, `trace.axd`, `elmah.axd`, `WebResource.axd`,
+  `ScriptResource.axd`, `default.aspx`, `_vti_bin`.
+- **TLS** — certificate subject/issuer/validity captured by the probe client.
+
+### Fingerprinting
+
+- **IIS → Windows**: 6.0→2003, 7.0→2008/Vista, 7.5→2008 R2/7, 8.0→2012/8,
+  8.5→2012 R2/8.1, 10.0→2016/2019/2022/2025 or Win 10/11 (ambiguous; candidates
+  listed).
+- **ASP.NET → .NET**: `1.1.4322`→1.1, `2.0.50727`→2.0/3.0/3.5,
+  `4.0.30319`→4.x (all 4.x report the same string; the branch cannot be narrowed
+  from the header alone).
+
+## Vulnerability correlation
+
+The catalogue (`internal/iis/catalog.go`) is a slice of `CatalogEntry`, each
+with an `Applies(*Result)` predicate returning a match basis, a confidence, and
+human reasons. `correlate()` evaluates every entry (built-in + merged feeds),
+builds `Finding`s, and sorts them by severity then id.
+
+Matches are **leads**, not confirmed exploits. Most rest on version correlation
+(`Server`/`X-AspNet-Version` reveal the product, not the patch level) or on an
+observed configuration (e.g. a live `trace.axd`). The `MatchBasis` and
+`Confidence` fields make that explicit, and NemesIIS-class entries carry a note
+that the patch level is not remotely observable.
+
+### External feeds
+
+`ImportFeed` accepts the native `qiis-vuln-feed/1` schema (declarative
+`matchSpec` rules) or OSV records. Imported entries are appended to the
+catalogue and participate in correlation exactly like built-ins.
+
+## Output
+
+Every format serialises the one `ScanResult` (meta, hosts[].services[],
+summary). `--oA` writes the whole bundle from a single scan. The HTML report and
+the web GUI render from the same JSON the API returns.
+
+## Safety posture
+
+- Only GET / HEAD / OPTIONS are issued. No exploit payloads, no writes, no
+  mutating methods.
+- Deep-mode probes are a fixed, bounded list of well-known read-only endpoints.
+- The `--log` decision trail and the `Recorder` hook make every request
+  auditable.
