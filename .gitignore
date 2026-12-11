@@ -1,0 +1,8 @@
+/qiis
+/qiis.exe
+/dist/
+*.out
+*.test
+*.html
+*.sarif
+coverage.*

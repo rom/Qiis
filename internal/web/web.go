@@ -1,0 +1,158 @@
+// Package web serves an embedded single-page GUI and a small JSON API that
+// drives the same scanner the CLI uses.
+package web
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/rom/qiis/internal/portspec"
+	"github.com/rom/qiis/internal/scanner"
+	"github.com/rom/qiis/internal/target"
+	"github.com/rom/qiis/internal/version"
+)
+
+// Server hosts the GUI and API.
+type Server struct {
+	base scanner.Options // base options (timeout, UA, proxy, etc.)
+	auth string          // "user:pass" or ""
+}
+
+// NewServer builds a Server from base scan options.
+func NewServer(base scanner.Options, auth string) *Server {
+	return &Server{base: base, auth: auth}
+}
+
+// Handler returns the HTTP handler (mux).
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.withAuth(s.handleIndex))
+	mux.HandleFunc("/api/version", s.withAuth(s.handleVersion))
+	mux.HandleFunc("/api/scan", s.withAuth(s.handleScan))
+	return mux
+}
+
+func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.auth != "" {
+			u, p, ok := r.BasicAuth()
+			want := strings.SplitN(s.auth, ":", 2)
+			if !ok || len(want) != 2 ||
+				subtle.ConstantTimeCompare([]byte(u), []byte(want[0])) != 1 ||
+				subtle.ConstantTimeCompare([]byte(p), []byte(want[1])) != 1 {
+				w.Header().Set("WWW-Authenticate", `Basic realm="qiis"`)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(indexHTML))
+}
+
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]string{"tool": version.Name, "version": version.Version})
+}
+
+type scanRequest struct {
+	Targets  string `json:"targets"`
+	Mode     string `json:"mode"`
+	Ports    string `json:"ports"`
+	TLS      string `json:"tls"`
+	Follow   bool   `json:"follow"`
+	Insecure bool   `json:"insecure"`
+}
+
+func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req scanRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	tokens := splitTargets(req.Targets)
+	if len(tokens) == 0 {
+		http.Error(w, "no targets", http.StatusBadRequest)
+		return
+	}
+	if len(tokens) > 256 {
+		http.Error(w, "too many targets (max 256 via the web API)", http.StatusBadRequest)
+		return
+	}
+
+	eps, perr := target.ParseList(tokens)
+	if len(eps) == 0 {
+		msg := "no valid targets"
+		if len(perr) > 0 {
+			msg = perr[0].Error()
+		}
+		http.Error(w, msg, http.StatusBadRequest)
+		return
+	}
+
+	opts := s.base
+	if req.Mode == string(scanner.ModeDeep) {
+		opts.Mode = scanner.ModeDeep
+	} else {
+		opts.Mode = scanner.ModeDetect
+	}
+	if req.TLS != "" {
+		opts.TLS = req.TLS
+	}
+	opts.Follow = req.Follow
+	opts.Insecure = req.Insecure
+	if req.Ports != "" {
+		if ps, err := portspec.Parse(req.Ports); err == nil {
+			opts.Ports = ps
+		}
+	}
+
+	sc, err := scanner.New(opts)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	res, err := sc.Run(ctx, eps, tokens)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, res)
+}
+
+func splitTargets(s string) []string {
+	f := func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ' ' || r == '\t' }
+	var out []string
+	for _, t := range strings.FieldsFunc(s, f) {
+		t = strings.TrimSpace(t)
+		if t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}

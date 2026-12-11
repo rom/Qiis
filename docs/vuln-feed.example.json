@@ -1,0 +1,43 @@
+{
+  "schema": "qiis-vuln-feed/1",
+  "entries": [
+    {
+      "id": "CVE-2026-142748",
+      "title": "NemesIIS — Pre-Authentication RCE in IIS and ASP.NET Framework",
+      "severity": "critical",
+      "cvss": 9.8,
+      "component": "IIS / ASP.NET Framework",
+      "summary": "Logic-chain pre-auth RCE on default IIS + ASP.NET Framework installs.",
+      "references": [
+        "https://www.slcyber.io/research/nemesiis",
+        "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748"
+      ],
+      "remediation": "Apply the December 2026 .NET Framework + Windows updates and rotate machineKey.",
+      "exploited": true,
+      "kev": true,
+      "notes": "Windows Server 2012-2025, ASP.NET Framework 3.5/4.x. ASP.NET Core not affected.",
+      "match": {
+        "requires_iis": true,
+        "requires_aspnet": true,
+        "aspnet_kind": "framework",
+        "confidence": "likely",
+        "basis": "version-correlation"
+      }
+    },
+    {
+      "id": "EXAMPLE-IIS-10-ONLY",
+      "title": "Example rule restricted to IIS 10.0 with WebDAV",
+      "severity": "high",
+      "cvss": 8.0,
+      "component": "IIS / WebDAV",
+      "summary": "Demonstrates version + module gating in a feed rule.",
+      "remediation": "Patch and disable WebDAV if not required.",
+      "match": {
+        "requires_iis": true,
+        "iis_equals": "10.0",
+        "requires_modules": ["WebDAV"],
+        "confidence": "possible"
+      }
+    }
+  ]
+}
