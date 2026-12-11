@@ -69,19 +69,29 @@ var Catalog = []CatalogEntry{
 		Severity:  "high",
 		CVSS:      8.1,
 		Component: "IIS / ASP.NET Forms Authentication",
-		Summary: "A path-equivalence resolution flaw in IIS allows an unauthenticated attacker to bypass " +
-			"configuration-based access restrictions. Exploitation targets apps using ASP.NET Forms " +
-			"Authentication together with <authorization>/<location> path rules.",
+		Summary: "A path-equivalence flaw (CWE-41) in IIS: the component enforcing ASP.NET access rules and the " +
+			"component resolving a request to a file can disagree about the same address, so a protected page is " +
+			"served to an anonymous client. Exposure requires ASP.NET Forms Authentication plus a configuration " +
+			"access rule denying anonymous users on a path (<authorization>/<location>) — both administrator " +
+			"choices, so CISA rates exploitation active but not automatable.",
 		References: []string{
 			"https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519",
-			"https://www.securityweek.com/microsoft-ships-out-of-band-fix-for-another-exploited-iis-flaw/",
+			"https://www.microsoft.com/en-us/msrc/blog/2026/12/customer-guidance-for-the-out-of-band-iis-security-update-cve-2026-105519",
+			"https://nvd.nist.gov/vuln/detail/CVE-2026-105519",
 			"https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
 		},
-		Remediation: "Apply the out-of-band December 2026 Windows update (released 2026-12-10). As an interim " +
-			"mitigation Microsoft suggests Azure Front Door with a WAF rule. Rotate machine keys if compromise is suspected.",
+		Remediation: "Apply the out-of-band December 2026 Windows update (released 2026-12-10; it replaces the " +
+			"December Patch Tuesday cumulative) and RESTART — the server is not protected until it reboots. " +
+			"Hotpatch packages for Windows Server 2025 and Windows 11 apply without a restart on enrolled machines. " +
+			"Confirm via HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion (CurrentBuild + UBR) against the " +
+			"fixed build for the OS (e.g. Server 2022 20348.6019, Server 2019 17763.9625, Server 2016 14393.9784). " +
+			"Rotate the ASP.NET machineKey if compromise is suspected.",
 		Exploited: true,
 		KEV:       true,
-		Notes:     "Distinct from NemesIIS. Highest relevance where Forms Authentication is in use.",
+		Notes: "CWE-41 path equivalence; CVSS 8.1 (Microsoft: Critical), CISA KEV due 2026-12-13. Distinct from " +
+			"NemesIIS (CVE-2026-142748, an ASP.NET flaw fixed by the 2026-12-08 .NET Framework update) and from the " +
+			"HTTP.sys web.config leak (CVE-2026-145705); most Windows web servers need both the .NET and the " +
+			"Windows update. Microsoft lists Windows Server 2016/2019/2022/2025 and Windows 10/11 as affected.",
 		Applies: func(r *Result) (bool, string, string, []string) {
 			if !r.IsIIS {
 				return false, "", "", nil
@@ -90,13 +100,20 @@ var Catalog = []CatalogEntry{
 			conf := "possible"
 			basis := "version-correlation"
 			if r.HasModule("Forms Authentication") {
-				reasons = append(reasons, "ASP.NET Forms Authentication (.ASPXAUTH) observed — matches the exploited configuration")
+				reasons = append(reasons, "ASP.NET Forms Authentication (.ASPXAUTH) observed — a precondition for the exploited configuration")
 				conf = "likely"
 				basis = "config+version"
 			} else if r.isFramework() {
-				reasons = append(reasons, "ASP.NET Framework present")
+				reasons = append(reasons, "ASP.NET Framework present (Forms Authentication, the key precondition, not observed remotely)")
 			}
-			reasons = append(reasons, "Patch level not remotely observable; confirm KB5143xxx is installed")
+			// Microsoft's listed affected set starts at Windows Server 2016 / IIS 10.
+			// A confidently older IIS (≤ 8.5, i.e. Server 2012 R2 and earlier) is
+			// outside that set — Microsoft shipped no update for it.
+			if r.IISVersion != "" && cmpVersion(r.IISVersion, "10.0") < 0 {
+				reasons = append(reasons, "Detected IIS "+r.IISVersion+" (pre-2016) is outside Microsoft's listed affected set (Server 2016+) — applicability unconfirmed")
+				conf = "possible"
+			}
+			reasons = append(reasons, "Exposure also needs a deny-anonymous access rule on a protected path, which is not remotely observable; confirm the patch (KB5143xxx) is installed and the host restarted")
 			return true, basis, conf, reasons
 		},
 	},

@@ -92,12 +92,16 @@ based, additive, auditable detection.
 | CVE | What | Qiis detection |
 |-----|------|----------------|
 | **CVE-2026-142748** (NemesIIS) | Pre-auth RCE in IIS + ASP.NET **Framework** (logic chain), Win Server 2012–2025 | IIS + ASP.NET Framework (not Core) correlation; flagged **critical / KEV** |
-| **CVE-2026-105519** | Improper path-equivalence resolution RCE in IIS; targets Forms-Auth + access rules | IIS + (Forms Authentication) correlation; **high / KEV** |
+| **CVE-2026-105519** | Path-equivalence (CWE-41) access-control bypass in IIS; needs Forms-Auth **and** a deny-anonymous access rule (fixed by the OOB Windows update of 2026-12-10, restart required) | IIS + (Forms Authentication) correlation, scoped to Microsoft's listed OS set (Server 2016+); **high / KEV**, patch-level caveat |
 | **CVE-2026-145717** | Public sources attribute this id to **F5 BIG-IP APM** (not IIS) | Flagged only when an **F5 front layer** is seen ahead of the origin, with a provenance caveat |
 
 Background on the NemesIIS chain:
 <https://www.slcyber.io/research/nemesiis> ·
 <https://www.slcyber.io/research/nemesiis-writeup>
+
+Background on CVE-2026-105519 (path equivalence, out-of-band IIS fix):
+<https://www.cyber-defence.io/insights/anatomy-of-an-attack-cve-2026-105519-iis-path-equivalence> ·
+<https://www.microsoft.com/en-us/msrc/blog/2026/12/customer-guidance-for-the-out-of-band-iis-security-update-cve-2026-105519>
 
 ---
 

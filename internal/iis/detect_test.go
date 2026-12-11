@@ -106,6 +106,30 @@ func TestPathEquivalenceFormsAuth(t *testing.T) {
 	}
 }
 
+func TestPathEquivalencePre2016Caveat(t *testing.T) {
+	// IIS 7.5 (Server 2008 R2) is outside Microsoft's listed affected set for
+	// CVE-2026-105519 (Server 2016+), so even with Forms Auth the finding is
+	// kept but downgraded to "possible" with an applicability caveat.
+	r := Analyze(resp(200, map[string]string{"Server": "Microsoft-IIS/7.5"},
+		[]string{".ASPXAUTH=deadbeef; path=/"}, ""))
+	f := findingByID(r, "CVE-2026-105519")
+	if f == nil {
+		t.Fatal("expected CVE-2026-105519 finding")
+	}
+	if f.Confidence != "possible" {
+		t.Errorf("confidence = %q, want possible for pre-2016 IIS", f.Confidence)
+	}
+	found := false
+	for _, e := range f.Evidence {
+		if contains(e, "outside Microsoft's listed affected set") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("expected the pre-2016 applicability caveat, got %v", f.Evidence)
+	}
+}
+
 func TestF5CVEOnlyWhenFrontLayerF5(t *testing.T) {
 	// No F5 -> not flagged.
 	r := Analyze(resp(200, map[string]string{"Server": "Microsoft-IIS/10.0"}, nil, ""))
