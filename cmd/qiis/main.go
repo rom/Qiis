@@ -116,8 +116,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		UserAgent:          firstNonEmpty(fs.userAgent, version.UserAgent()),
 		VHost:              fs.vhost,
 		Logf:               logf,
+		Features:           fs.features(),
 	}
 	applyAuthHeaders(&opts, fs)
+
+	// Live progress to stderr (unless quiet, verbose-logging, or disabled).
+	if !fs.quiet && !fs.noProgress && fs.logPath == "" && !fs.verbose && !fs.webMode {
+		opts.Progress = stderr
+		opts.ShowProgress = true
+	}
 
 	// Web mode.
 	if fs.webMode {
@@ -258,10 +265,7 @@ func applyAuthHeaders(opts *scanner.Options, fs *flags) {
 
 func serveWeb(opts scanner.Options, fs *flags, stdout, stderr io.Writer) int {
 	srv := web.NewServer(opts, fs.webAuth)
-	addr := fs.listen
-	if addr == "" {
-		addr = "127.0.0.1:8088"
-	}
+	addr := fs.webListenAddr()
 	httpSrv := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	fmt.Fprintf(stderr, "qiis web GUI on http://%s/  (Ctrl-C to stop)\n", addr)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

@@ -214,16 +214,18 @@ func cookieName(setCookie string) string {
 // ---- Body / error-page signals -------------------------------------------
 
 var (
-	reViewState  = regexp.MustCompile(`(?i)id="__VIEWSTATE"|name="__VIEWSTATE"`)
-	reEventValid = regexp.MustCompile(`(?i)id="__EVENTVALIDATION"`)
-	reYSOD       = regexp.MustCompile(`(?i)Server Error in '[^']*' Application`)
-	reDotNetVer  = regexp.MustCompile(`(?i)\.NET Framework Version:\s*</b>?\s*([0-9][0-9.]+)`)
-	reASPNetVerB = regexp.MustCompile(`(?i)ASP\.NET Version:\s*</b>?\s*([0-9][0-9.]+)`)
-	reIISTitle   = regexp.MustCompile(`(?i)<title>\s*(IIS[^<]*|Microsoft Internet Information Services[^<]*)</title>`)
-	reIISWelcome = regexp.MustCompile(`(?i)iisstart\.(htm|png)|welcome\.png`)
-	reHTTPSysErr = regexp.MustCompile(`(?i)<h2>\s*<i>HTTP Error`)
-	reRuntimeErr = regexp.MustCompile(`(?i)Runtime Error`)
-	reBadRequest = regexp.MustCompile(`(?i)Bad Request\s*-\s*Invalid`)
+	reViewState   = regexp.MustCompile(`(?i)id="__VIEWSTATE"|name="__VIEWSTATE"`)
+	reEventValid  = regexp.MustCompile(`(?i)id="__EVENTVALIDATION"`)
+	reYSOD        = regexp.MustCompile(`(?i)Server Error in '[^']*' Application`)
+	reDotNetVer   = regexp.MustCompile(`(?i)\.NET Framework Version:\s*</b>?\s*([0-9][0-9.]+)`)
+	reASPNetVerB  = regexp.MustCompile(`(?i)ASP\.NET Version:\s*</b>?\s*([0-9][0-9.]+)`)
+	reIISTitle    = regexp.MustCompile(`(?i)<title>\s*(IIS[^<]*|Microsoft Internet Information Services[^<]*)</title>`)
+	reIISWelcome  = regexp.MustCompile(`(?i)iisstart\.(htm|png)|welcome\.png`)
+	reHTTPSysErr  = regexp.MustCompile(`(?i)<h2>\s*<i>HTTP Error`)
+	reRuntimeErr  = regexp.MustCompile(`(?i)Runtime Error`)
+	reBadRequest  = regexp.MustCompile(`(?i)Bad Request\s*-\s*Invalid`)
+	reDetailedErr = regexp.MustCompile(`(?i)An unhandled exception|Exception Details:`)
+	reMachineKey  = regexp.MustCompile(`(?i)(validationKey|decryptionKey)\s*=\s*["'][0-9A-Fa-f]{16,}`)
 )
 
 func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
@@ -284,5 +286,23 @@ func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
 	if reRuntimeErr.MatchString(body) && strings.Contains(body, "customErrors") {
 		r.ASPNet = true
 		r.ASPNetKind = "framework"
+	}
+	// Detailed/unhandled exception page (customErrors="Off") leaking a stack trace
+	// and server-side source paths.
+	if reDetailedErr.MatchString(body) && (strings.Contains(body, "Stack Trace:") || strings.Contains(body, "[") && strings.Contains(body, ".cs:line")) {
+		ev.add(Evidence{Signal: "detailed-errors", Source: "error-page", Where: "body",
+			Detail: "Detailed ASP.NET exception page (customErrors Off) leaking a stack trace",
+			Tier:   TierStrong, Weight: 20, Probe: probePath})
+		r.addModule(Module{Name: "Detailed errors (customErrors Off)", Source: "error-page", Tier: TierStrong})
+		r.ASPNet = true
+		r.ASPNetKind = "framework"
+	}
+	// machineKey / validation-decryption key leaked in a response body.
+	if reMachineKey.MatchString(body) {
+		ev.add(Evidence{Signal: "machinekey-leak", Source: "body", Where: "body",
+			Detail: "ASP.NET machineKey (validation/decryption key) disclosed in response",
+			Tier:   TierConfirmed, Weight: 15, Probe: probePath})
+		r.addModule(Module{Name: "machineKey disclosed", Source: "body", Tier: TierConfirmed})
+		r.ASPNet = true
 	}
 }

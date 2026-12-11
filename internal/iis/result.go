@@ -21,6 +21,22 @@ type Result struct {
 	MVCVersion   string `json:"mvc_version,omitempty"`
 	KestrelFront bool   `json:"kestrel_front,omitempty"` // Kestrel (ASP.NET Core) seen
 
+	// Hosted application (IIS-hosted products with notable CVE histories).
+	App        string `json:"app,omitempty"`         // e.g. "Microsoft Exchange", "Microsoft SharePoint"
+	AppVersion string `json:"app_version,omitempty"` // best-effort version/build
+
+	// HTTP transport facts.
+	Proto string `json:"proto,omitempty"` // negotiated HTTP version, e.g. "HTTP/2.0"
+
+	// TLS facts (from the service's own certificate, when TLS was used).
+	TLSVersion    string `json:"tls_version,omitempty"`
+	TLSCipher     string `json:"tls_cipher,omitempty"`
+	CertSubject   string `json:"cert_subject,omitempty"`
+	CertNotAfter  string `json:"cert_not_after,omitempty"`
+	TLSExpired    bool   `json:"tls_expired,omitempty"`
+	TLSSelfSigned bool   `json:"tls_self_signed,omitempty"`
+	TLSExpiringIn int    `json:"tls_expiring_in_days,omitempty"` // days until expiry (>=0), when soon
+
 	// Modules / extensions / features.
 	Modules    []Module `json:"modules,omitempty"`
 	Methods    []string `json:"allowed_methods,omitempty"` // from OPTIONS/Allow
@@ -96,4 +112,19 @@ func (r *Result) HasModule(name string) bool {
 		}
 	}
 	return false
+}
+
+// HasMethod reports whether an HTTP method is in the allowed-methods list.
+func (r *Result) HasMethod(m string) bool {
+	for _, x := range r.Methods {
+		if x == m {
+			return true
+		}
+	}
+	return false
+}
+
+// IsApp reports whether the hosted application name contains sub (case-folded).
+func (r *Result) IsApp(sub string) bool {
+	return r.App != "" && containsFold(r.App, sub)
 }

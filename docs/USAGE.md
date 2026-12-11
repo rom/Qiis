@@ -63,6 +63,18 @@ Targets may also come from `--targets-file FILE` / `-iL FILE` (one per line,
 | `--vuln-feed FILE\|URL` | merge an external feed (`qiis-vuln-feed/1` or OSV; repeatable) |
 | `--fail-on LEVEL` | exit `3` if a finding at/above `low\|medium\|high\|critical`, or `kev` |
 
+### Feature toggles (disable aspects of the check)
+| Flag | Meaning |
+|------|---------|
+| `--no-vuln` | skip vulnerability correlation (no findings) |
+| `--no-tls-checks` | skip TLS certificate/protocol inspection |
+| `--no-app-detect` | skip hosted-app detection (Exchange, SharePoint) |
+| `--no-front-layer` | skip CDN/WAF/proxy/load-balancer detection |
+| `--no-config-probes` | deep mode: skip config-exposure probes (`web.config`, `global.asax`) |
+| `--no-app-probes` | deep mode: skip app-endpoint probes (`/owa`, `/ecp`, `/_layouts`) |
+
+Each toggle has a matching boolean config-file key (e.g. `no-vuln: true`).
+
 ### Output
 | Flag | Meaning |
 |------|---------|
@@ -70,15 +82,22 @@ Targets may also come from `--targets-file FILE` / `-iL FILE` (one per line,
 | `--out FILE` | write primary output to FILE |
 | `--oA BASE` | write `BASE.{json,xml,csv,sarif,txt,html}` |
 | `--log FILE` | write a per-service decision log |
-| `--verbose`, `-v` | verbose progress to stderr |
-| `--quiet`, `-q` | suppress the progress banner |
+| `--verbose`, `-v` | verbose per-service progress to stderr |
+| `--quiet`, `-q` | suppress the banner and live progress |
+| `--no-progress` | disable the live progress line |
 | `--no-color` | disable ANSI colour |
+
+A live progress line on stderr shows how many addresses have been scanned out of
+the total, plus running counts of open ports, IIS/ASP.NET services, findings and
+CISA-KEV hits, and the scan rate. It is shown by default and suppressed by
+`--quiet`, `--no-progress`, `--verbose`, or when `--log` is set.
 
 ### Web GUI
 | Flag | Meaning |
 |------|---------|
 | `--web` | serve the browser GUI + JSON API |
-| `--listen ADDR` | listen address (default `127.0.0.1:8088`) |
+| `--listen ADDR` | listen address `host:port` (default `127.0.0.1:8088`) |
+| `--web-port`, `--port N` | port for the web GUI (host defaults to `127.0.0.1`) |
 | `--web-auth user:pass` | require HTTP Basic auth for the GUI |
 
 ### Misc

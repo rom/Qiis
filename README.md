@@ -34,8 +34,18 @@ based, additive, auditable detection.
 - **Front-layer awareness** — identifies CDNs, WAFs, reverse proxies and load
   balancers (Cloudflare, Akamai, Imperva, F5 BIG-IP, NetScaler, …) and flags
   when the origin may be concealed.
-- **Vulnerability catalogue** — a built-in, data-driven knowledge base plus
-  external feeds (`qiis-vuln-feed/1` or OSV).
+- **Hosted-application detection** — identifies IIS-hosted products with heavy
+  CVE histories (Microsoft Exchange / OWA / ECP, SharePoint) so their CVEs
+  (ProxyLogon, ProxyShell, ProxyNotShell, ToolShell, …) can be correlated.
+- **Vulnerability catalogue** — a large built-in, data-driven knowledge base
+  (featured 2026 CVEs, classic HTTP.sys / WebDAV / ASP.NET flaws, Exchange and
+  SharePoint RCE chains, TLS weaknesses, dangerous HTTP methods, and
+  configuration exposures) plus external feeds (`qiis-vuln-feed/1` or OSV).
+- **Live progress** — a stderr progress line shows addresses scanned vs. total
+  with running IIS/ASP.NET/finding counts; toggle with `--no-progress`.
+- **Feature toggles** — turn individual aspects of the check on/off
+  (`--no-vuln`, `--no-tls-checks`, `--no-app-detect`, `--no-front-layer`,
+  `--no-config-probes`, `--no-app-probes`), from the CLI or the config file.
 
 ### Featured 2026 CVEs
 
@@ -58,9 +68,10 @@ Requires **Go 1.24+**. Zero third-party dependencies (standard library only).
 ```bash
 git clone https://github.com/rom/Qiis
 cd Qiis
-make build        # produces ./qiis
+make build                      # produces ./bin/qiis
+make run ARGS="--mode deep example.com"   # build then run
 # or:
-go build -o qiis ./cmd/qiis
+go build -o bin/qiis ./cmd/qiis
 ```
 
 ## Quick start

@@ -15,42 +15,70 @@ type Fetcher interface {
 	Options(ctx context.Context, url string) (*probe.Response, error)
 }
 
-// Analyze performs passive analysis of a service's root response and returns a
-// Result. It does not issue additional requests.
+// Analyze performs passive analysis with every feature enabled.
 func Analyze(root *probe.Response) *Result {
+	return AnalyzeWith(root, DefaultFeatures())
+}
+
+// AnalyzeWith performs passive analysis of a service's root response under the
+// given feature toggles. It does not issue additional requests.
+func AnalyzeWith(root *probe.Response, feats Features) *Result {
 	r := &Result{}
 	ev := newEvset()
 
-	analyzeHeaders(root, ev, r, pathOf(root))
-	analyzeCookies(root, ev, r, pathOf(root))
-	analyzeBody(root, ev, r, pathOf(root))
-	applyFrontLayer(root, r)
+	passive(root, ev, r, feats)
 
-	finalize(r, ev)
+	finalize(r, ev, feats)
 	return r
 }
 
-// AnalyzeDeep performs passive analysis plus a bounded set of read-only active
-// probes (OPTIONS, known IIS/ASP.NET endpoints and default files). base is the
-// service root URL.
+// AnalyzeDeep performs deep analysis with every feature enabled.
 func AnalyzeDeep(ctx context.Context, base string, f Fetcher, root *probe.Response) *Result {
+	return AnalyzeDeepWith(ctx, base, f, root, DefaultFeatures())
+}
+
+// AnalyzeDeepWith performs passive analysis plus a bounded set of read-only
+// active probes (OPTIONS, known IIS/ASP.NET endpoints and default files), under
+// the given feature toggles. base is the service root URL.
+func AnalyzeDeepWith(ctx context.Context, base string, f Fetcher, root *probe.Response, feats Features) *Result {
 	r := &Result{}
 	ev := newEvset()
 
+	passive(root, ev, r, feats)
+	deepProbe(ctx, base, f, ev, r, feats)
+
+	finalize(r, ev, feats)
+	return r
+}
+
+// passive runs the response-only analyzers, each gated by its feature toggle.
+func passive(root *probe.Response, ev *evset, r *Result, feats Features) {
 	analyzeHeaders(root, ev, r, pathOf(root))
 	analyzeCookies(root, ev, r, pathOf(root))
 	analyzeBody(root, ev, r, pathOf(root))
-	applyFrontLayer(root, r)
+	if feats.AppDetect {
+		analyzeApp(root, ev, r, pathOf(root))
+		analyzeAppBody(root, ev, r, pathOf(root))
+	}
+	if feats.FrontLayer {
+		applyFrontLayer(root, r)
+	}
+	if feats.TLSChecks {
+		analyzeTLS(root, r)
+	}
+	captureProto(root, r)
+}
 
-	deepProbe(ctx, base, f, ev, r)
-
-	finalize(r, ev)
-	return r
+// captureProto records the negotiated HTTP protocol version.
+func captureProto(resp *probe.Response, r *Result) {
+	if resp != nil && resp.Proto != "" {
+		r.Proto = resp.Proto
+	}
 }
 
 // finalize folds evidence into the result: scores confidence, infers OS and
-// .NET flavour, and runs vulnerability correlation.
-func finalize(r *Result, ev *evset) {
+// .NET flavour, and (when enabled) runs vulnerability correlation.
+func finalize(r *Result, ev *evset, feats Features) {
 	// Fold any evidence collected during deep probing.
 	r.Evidence = append(r.Evidence, ev.list...)
 
@@ -82,7 +110,9 @@ func finalize(r *Result, ev *evset) {
 	sort.SliceStable(r.Modules, func(i, j int) bool { return r.Modules[i].Name < r.Modules[j].Name })
 
 	// Vulnerability correlation.
-	correlate(r)
+	if feats.Vulns {
+		correlate(r)
+	}
 }
 
 func pathOf(resp *probe.Response) string {
@@ -93,8 +123,8 @@ func pathOf(resp *probe.Response) string {
 }
 
 // deepProbe issues read-only active requests to surface modules, methods,
-// extensions, and exposed diagnostics.
-func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result) {
+// extensions, and exposed diagnostics. Probe categories are gated by feats.
+func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result, feats Features) {
 	base = strings.TrimRight(base, "/")
 
 	// OPTIONS for allowed methods and DAV detection.
@@ -124,8 +154,18 @@ func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result
 		analyzeBody(resp, ev, r, "404 probe")
 	}
 
-	// Known endpoint / extension probes.
+	// Known endpoint / extension probes, filtered by feature category.
 	for _, p := range deepProbePaths {
+		switch p.Category {
+		case "app":
+			if !feats.AppProbes {
+				continue
+			}
+		case "config":
+			if !feats.ConfigProbes {
+				continue
+			}
+		}
 		url := base + p.Path
 		resp, err := f.Get(ctx, url)
 		if err != nil || resp == nil {
@@ -133,6 +173,9 @@ func deepProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Result
 		}
 		analyzeHeaders(resp, ev, r, p.Path)
 		analyzeCookies(resp, ev, r, p.Path)
+		if feats.AppDetect {
+			analyzeApp(resp, ev, r, p.Path)
+		}
 		p.Check(resp, ev, r)
 	}
 }

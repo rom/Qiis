@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rom/qiis/internal/config"
+	"github.com/rom/qiis/internal/iis"
 	"github.com/rom/qiis/internal/report"
 	"github.com/rom/qiis/internal/version"
 )
@@ -61,9 +63,19 @@ type flags struct {
 	configPath         string
 	webMode            bool
 	listen             string
+	webPort            int
 	webAuth            string
 	userAgent          string
 	completion         string
+	noProgress         bool
+
+	// Feature toggles (disable aspects of the check).
+	noVuln         bool
+	noTLSChecks    bool
+	noAppDetect    bool
+	noFrontLayer   bool
+	noConfigProbes bool
+	noAppProbes    bool
 
 	showVersion bool
 	showHelp    bool
@@ -209,8 +221,24 @@ func (f *flags) parse(args []string) error {
 			f.webMode = true
 		case "listen":
 			f.listen, err = need()
+		case "web-port", "port":
+			f.webPort, err = needInt(need)
 		case "web-auth":
 			f.webAuth, err = need()
+		case "no-progress":
+			f.noProgress = true
+		case "no-vuln", "no-vulns":
+			f.noVuln = true
+		case "no-tls-checks":
+			f.noTLSChecks = true
+		case "no-app-detect":
+			f.noAppDetect = true
+		case "no-front-layer":
+			f.noFrontLayer = true
+		case "no-config-probes":
+			f.noConfigProbes = true
+		case "no-app-probes":
+			f.noAppProbes = true
 		case "user-agent", "A":
 			f.userAgent, err = need()
 		case "completion":
@@ -281,6 +309,27 @@ func (f *flags) applyConfig(c *config.Values) {
 	set("fail-on", func(v string) { f.failOn = v })
 	set("listen", func(v string) { f.listen = v })
 	set("web-auth", func(v string) { f.webAuth = v })
+	if !f.setFlags["web-port"] && !f.setFlags["port"] && (c.Has("web-port") || c.Has("port")) {
+		p := c.Get("web-port")
+		if p == "" {
+			p = c.Get("port")
+		}
+		if n, err := strconv.Atoi(p); err == nil {
+			f.webPort = n
+		}
+	}
+	setBool := func(key string, dst *bool) {
+		if !f.setFlags[key] && c.Has(key) {
+			*dst = truthy(c.Get(key))
+		}
+	}
+	setBool("no-progress", &f.noProgress)
+	setBool("no-vuln", &f.noVuln)
+	setBool("no-tls-checks", &f.noTLSChecks)
+	setBool("no-app-detect", &f.noAppDetect)
+	setBool("no-front-layer", &f.noFrontLayer)
+	setBool("no-config-probes", &f.noConfigProbes)
+	setBool("no-app-probes", &f.noAppProbes)
 	set("cookie", func(v string) { f.cookie = v })
 	set("bearer", func(v string) { f.bearer = v })
 	set("basic", func(v string) { f.basic = v })
@@ -327,6 +376,45 @@ func truthy(s string) bool {
 
 func basicAuth(userpass string) string {
 	return base64.StdEncoding.EncodeToString([]byte(userpass))
+}
+
+// features builds the iis.Features set from the --no-* toggles.
+func (f *flags) features() iis.Features {
+	return iis.Features{
+		Vulns:        !f.noVuln,
+		TLSChecks:    !f.noTLSChecks,
+		AppDetect:    !f.noAppDetect,
+		FrontLayer:   !f.noFrontLayer,
+		ConfigProbes: !f.noConfigProbes,
+		AppProbes:    !f.noAppProbes,
+	}
+}
+
+// webListenAddr resolves the web GUI listen address from --listen and
+// --web-port. --listen wins when it includes a port; otherwise --web-port sets
+// the port (default host 127.0.0.1); otherwise the built-in default is used.
+func (f *flags) webListenAddr() string {
+	const defHost = "127.0.0.1"
+	const defAddr = defHost + ":8088"
+	switch {
+	case f.listen != "" && f.webPort > 0:
+		// Combine: host from --listen, port from --web-port.
+		host := f.listen
+		if h, _, err := net.SplitHostPort(f.listen); err == nil {
+			host = h
+		}
+		return net.JoinHostPort(host, strconv.Itoa(f.webPort))
+	case f.listen != "":
+		if _, _, err := net.SplitHostPort(f.listen); err != nil {
+			// --listen given as host only: add the default port.
+			return net.JoinHostPort(f.listen, "8088")
+		}
+		return f.listen
+	case f.webPort > 0:
+		return net.JoinHostPort(defHost, strconv.Itoa(f.webPort))
+	default:
+		return defAddr
+	}
 }
 
 func isTTY(w io.Writer) bool {
@@ -406,18 +494,28 @@ VULNERABILITIES
   --vuln-feed FILE|URL        merge an external feed (qiis-vuln-feed/1 or OSV; repeatable)
   --fail-on LEVEL             exit 3 if a finding at/above low|medium|high|critical, or kev
 
+FEATURE TOGGLES (disable aspects of the check)
+  --no-vuln                   skip vulnerability correlation (no findings)
+  --no-tls-checks             skip TLS certificate/protocol inspection
+  --no-app-detect             skip hosted-app detection (Exchange, SharePoint)
+  --no-front-layer            skip CDN/WAF/proxy/load-balancer detection
+  --no-config-probes          deep mode: skip config-exposure probes (web.config, …)
+  --no-app-probes             deep mode: skip app-endpoint probes (/owa, /ecp, /_layouts)
+
 OUTPUT
   --format FMT                %s (default text)
   --out FILE                  write primary output to FILE
   --oA BASE                   write json,xml,csv,sarif,txt,html to BASE.*
   --log FILE                  write a per-service decision log
-  --verbose, -v               verbose progress to stderr
-  --quiet, -q                 suppress progress banner
+  --verbose, -v               verbose per-service progress to stderr
+  --quiet, -q                 suppress progress banner and live progress
+  --no-progress               disable the live progress line
   --no-color                  disable ANSI colour
 
 WEB GUI
   --web                       serve the browser GUI + JSON API
-  --listen ADDR               listen address (default 127.0.0.1:8088)
+  --listen ADDR               listen address host:port (default 127.0.0.1:8088)
+  --web-port, --port N        port for the web GUI (host defaults to 127.0.0.1)
   --web-auth user:pass        require HTTP Basic auth for the GUI
 
 MISC

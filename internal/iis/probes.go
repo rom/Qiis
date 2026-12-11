@@ -8,9 +8,10 @@ import (
 
 // deepProbeDef is a single read-only endpoint probe with a checker.
 type deepProbeDef struct {
-	Path  string
-	Desc  string
-	Check func(resp *probe.Response, ev *evset, r *Result)
+	Path     string
+	Desc     string
+	Category string // "" / "handler" (always), "app", or "config" — gated by Features
+	Check    func(resp *probe.Response, ev *evset, r *Result)
 }
 
 // deepProbePaths are the extra endpoints fetched in deep mode. Each is a plain
