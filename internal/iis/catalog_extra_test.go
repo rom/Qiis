@@ -23,35 +23,57 @@ func TestRapidResetRequiresHTTP2(t *testing.T) {
 	}
 }
 
-func TestConcealedSuppressesVersionCorrelation(t *testing.T) {
+func TestConcealedDemotesVersionCorrelation(t *testing.T) {
+	// Baseline (not concealed) confidence of IIS2Bleed, for comparison.
+	base := correlated(func(r *Result) { r.IsIIS = true })
+	baseConf := findingByID(base, "IIS2Bleed").Confidence // "possible"
+
 	r := correlated(func(r *Result) {
 		r.IsIIS = true
 		r.IISVersion = "10.0"
 		r.Concealed = true
 		r.FrontLayer = "Cloudflare"
-		// An end-to-end observed exposure that must survive the filter.
+		// An end-to-end observed exposure that must stay at full confidence.
 		r.addModule(Module{Name: "ASP.NET Tracing (trace.axd exposed)"})
 	})
-	// Pure version-correlation leads (e.g. IIS2Bleed, CVE-2026-105519) dropped.
-	if f := findingByID(r, "IIS2Bleed"); f != nil {
-		t.Errorf("version-correlation lead %s should be suppressed behind a front layer", f.ID)
+	// Pure version-correlation leads are KEPT but demoted, not dropped.
+	f := findingByID(r, "IIS2Bleed")
+	if f == nil {
+		t.Fatal("version-correlation lead should still be reported (demoted, not withheld)")
 	}
-	if f := findingByID(r, "CVE-2026-105519"); f != nil {
-		t.Errorf("version-correlation lead %s should be suppressed behind a front layer", f.ID)
+	if f.Confidence == baseConf {
+		t.Errorf("confidence should be demoted from %q behind a front layer, got %q", baseConf, f.Confidence)
 	}
-	// The observed-config finding is kept.
-	if findingByID(r, "QIIS-TRACE-AXD") == nil {
-		t.Error("behavior-basis finding must survive the concealment filter")
+	if f.Confidence != "unverified" {
+		t.Errorf("possible lead should demote to unverified, got %q", f.Confidence)
 	}
-	// A note should explain the suppression.
+	// An evidence line should explain the demotion.
+	hasReason := false
+	for _, e := range f.Evidence {
+		if containsFold(e, "front layer") {
+			hasReason = true
+		}
+	}
+	if !hasReason {
+		t.Error("demoted finding should carry a front-layer evidence reason")
+	}
+	// The observed-config finding keeps full confidence.
+	tf := findingByID(r, "QIIS-TRACE-AXD")
+	if tf == nil {
+		t.Fatal("behavior-basis finding must still be reported")
+	}
+	if tf.Confidence != "confirmed" {
+		t.Errorf("behavior-basis finding should keep full confidence, got %q", tf.Confidence)
+	}
+	// A note should explain the demotion.
 	found := false
 	for _, n := range r.Notes {
-		if containsFold(n, "withheld") {
+		if containsFold(n, "confidence reduced") {
 			found = true
 		}
 	}
 	if !found {
-		t.Error("expected a note about withheld version-correlation leads")
+		t.Error("expected a note about reduced-confidence version-correlation leads")
 	}
 }
 

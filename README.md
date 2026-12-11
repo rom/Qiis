@@ -70,8 +70,9 @@ based, additive, auditable detection.
   and every match says what it rests on (`match_basis`) with a confidence.
   Framework-only CVEs never match ASP.NET Core; HTTP/2-specific CVEs
   (e.g. Rapid Reset) only match when HTTP/2 was actually negotiated; and behind
-  a front layer the unreliable **version-correlation leads are withheld** (the
-  version seen may be the edge's, not the origin's) with a note explaining why.
+  a front layer the unreliable **version-correlation leads are confidence-demoted**
+  (down to `unverified`, since the version seen may be the edge's, not the
+  origin's) and annotated, rather than silently dropped.
 - **Live progress** — a stderr progress line shows addresses scanned vs. total
   with running IIS/ASP.NET/finding counts; toggle with `--no-progress`.
 - **Feature toggles** — turn individual aspects of the check on/off

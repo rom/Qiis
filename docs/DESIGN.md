@@ -170,11 +170,13 @@ products: Framework-only CVEs gate on `isFramework()` (never ASP.NET Core), and
 version-range CVEs gate on the detected IIS version. HTTP/2-specific entries
 (e.g. Rapid Reset, CVE-2023-44487) require HTTP/2 to have actually been
 negotiated rather than firing on any Microsoft stack. Finally, when a front
-layer conceals the origin (`r.Concealed`), `correlate()` withholds findings
-whose basis is a pure `version-correlation` (the banner may be the edge's, not
-the origin's) while keeping those anchored on an end-to-end observation
-(exposed config, live behaviour, the hosted app, TLS, or a header), and records
-a note naming how many leads were withheld.
+layer conceals the origin (`r.Concealed`), `correlate()` keeps findings whose
+basis is a pure `version-correlation` but **demotes their confidence** one step
+(`demoteConfidence`: confirmed→likely→possible→`unverified`) and appends an
+evidence line explaining the banner may be the edge's, not the origin's;
+findings anchored on an end-to-end observation (exposed config, live behaviour,
+the hosted app, TLS, or a header) keep full confidence. A note names how many
+leads were demoted, so nothing is silently dropped.
 
 ### External feeds
 
