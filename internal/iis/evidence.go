@@ -153,12 +153,17 @@ var iisSignalWeight = map[string]int{
 	"webdav-method":         10,
 	"webdav-header":         10,
 	// Distinctive IIS/ASP.NET runtime behaviour (banner-independent).
-	"iis-reqfilter":      45, // IIS Request Filtering rejection page/code
-	"aspnet-not-served":  35, // ASP.NET HttpForbiddenHandler ("not served")
-	"cookieless-session": 45, // ASP.NET "/(S(token))/" path stripped and served
-	"httpsys-ascii":      40, // Content-Type charset=us-ascii on a stack error page
-	"options-public":     15, // OPTIONS Public header (IIS/http.sys habit)
-	"options-iis-verbs":  15, // classic IIS static-file verb set in Allow
+	"iis-reqfilter":            45, // IIS Request Filtering rejection page/code
+	"aspnet-not-served":        35, // ASP.NET HttpForbiddenHandler ("not served")
+	"cookieless-session":       45, // ASP.NET "/(S(token))/" path stripped and served
+	"httpsys-ascii":            40, // Content-Type charset=us-ascii on a stack error page
+	"options-public":           15, // OPTIONS Public header (IIS/http.sys habit)
+	"options-iis-verbs":        15, // classic IIS static-file verb set in Allow
+	"content-location-default": 15, // Content-Location names an IIS default document
+	"aspx-ext-mapped":          40, // .aspx mapped to the ASP.NET handler
+	"asp-ext-mapped":           25, // .asp handled differently from a static file
+	"aspnet-build-body":        25, // precise ASP.NET build on the error page
+	"iis-version-ntlm":         60, // IIS version inferred from NTLM-disclosed build
 	// IIS-hosted applications (Windows-only products).
 	"exchange-owa-version": 45,
 	"exchange-feserver":    35,

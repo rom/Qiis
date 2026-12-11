@@ -27,7 +27,9 @@ based, additive, auditable detection.
   **`charset=us-ascii`** error content type, **Request Filtering** rejection pages
   (double-escape, URL/query too long), the ASP.NET **HttpForbiddenHandler** "page
   not served" response, the ASP.NET **cookieless-session** path behaviour, the
-  OPTIONS **`Public`** header and classic IIS **verb set**, default start
+  OPTIONS **`Public`** header and classic IIS **verb set**, the **`.aspx`/`.asp`
+  handler-mapping** differential (a mapped extension behaves unlike a static
+  file), the **`Content-Location`** default-document header, default start
   pages/assets, `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and
   ASP.NET cookies, `__VIEWSTATE`, Yellow-Screen-of-Death pages, read-only active
   probes of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …),
@@ -38,7 +40,12 @@ based, additive, auditable detection.
   *IIS-specific* evidence only (so a cross-platform ASP.NET Core app on Kestrel
   is **not** mislabelled), and every result explains *why* it was judged IIS.
 - **Version & OS fingerprinting** — maps the IIS version to the Windows
-  release, and `X-AspNet-Version` / error-page strings to the .NET branch.
+  release; **infers the IIS version from the NTLM-disclosed Windows build** when
+  the `Server` banner is stripped; resolves the exact Windows feature update
+  (e.g. build `10.0.19045` → Windows 10 22H2, `10.0.20348` → Server 2022) from
+  the NTLM OS field; and pins the precise **.NET Framework** release (4.6/4.7/4.8…)
+  from the ASP.NET build string on the error page, not just the ambiguous
+  `X-AspNet-Version` header.
 - **Module & extension discovery** — ASP.NET (Framework/Core/MVC/AJAX/WebForms),
   WebDAV, ARR, OWIN, Windows Authentication, Forms Authentication, FrontPage,
   directory browsing, exposed `trace.axd` / `elmah.axd`, and more.
@@ -89,12 +96,18 @@ go build -o bin/qiis ./cmd/qiis
 ## Quick start
 
 ```bash
+# Deep mode (read-only active probes) is the default
 qiis example.com
 ```
 
 ```bash
-# Deep mode across specific ports, HTML report
-qiis --mode deep --ports 80,443,8080 --format html --out report.html example.com
+# Passive detection only (no active probes)
+qiis --mode detect example.com
+```
+
+```bash
+# Specific ports, HTML report
+qiis --ports 80,443,8080 --format html --out report.html example.com
 ```
 
 ```bash
@@ -109,6 +122,8 @@ qiis --mode deep --fail-on kev https://intranet.example.com
 
 ```bash
 # Browser GUI + JSON API on http://127.0.0.1:8088/
+# In-browser settings for mode (deep by default), behaviour probes and theme
+# (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console).
 qiis --web
 ```
 

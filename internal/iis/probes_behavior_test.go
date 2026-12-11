@@ -137,6 +137,38 @@ func TestHTTPSysASCIICharset(t *testing.T) {
 	}
 }
 
+func TestBehaviorAspxExtMapped(t *testing.T) {
+	// A nonexistent .aspx is handled by the ASP.NET module and leaks
+	// X-AspNet-Version; the control .qxz is a plain static 404.
+	f := &routeFetcher{
+		routes: map[string]*probe.Response{
+			".aspx": resp(404, map[string]string{"X-AspNet-Version": "4.0.30319"}, nil, "not found"),
+		},
+		fallback: resp(404, nil, nil, "Not Found"),
+	}
+	r := &Result{}
+	ev := newEvset()
+	behaviorProbe(context.Background(), "http://target", f, ev, r)
+	if !ev.has("aspx-ext-mapped") {
+		t.Fatalf("expected aspx-ext-mapped; calls=%v", f.calls)
+	}
+	if !r.ASPNet || r.ASPNetKind != "framework" {
+		t.Fatalf("expected ASP.NET framework; aspnet=%v kind=%q", r.ASPNet, r.ASPNetKind)
+	}
+}
+
+func TestContentLocationDefaultDoc(t *testing.T) {
+	r := &Result{}
+	ev := newEvset()
+	analyzeHeaders(resp(200, map[string]string{"Content-Location": "http://host/Default.htm"}, nil, "x"), ev, r, "root")
+	if !ev.has("content-location-default") {
+		t.Fatal("expected content-location-default signal")
+	}
+	if !r.IsIIS {
+		t.Fatal("expected IsIIS from content-location-default")
+	}
+}
+
 func TestBehaviorNotServed(t *testing.T) {
 	// The /bin/ probe returns the ASP.NET HttpForbiddenHandler page.
 	body := "<h2>This type of page is not served.</h2>"

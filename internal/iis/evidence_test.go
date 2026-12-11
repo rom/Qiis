@@ -82,8 +82,8 @@ func TestParseNTLMType2(t *testing.T) {
 	if info.NetBIOSComputer != "WIN-SRV" {
 		t.Errorf("NetBIOSComputer=%q want WIN-SRV", info.NetBIOSComputer)
 	}
-	if osFromNTLM(info.OSVersion) != "Windows Server 2019" {
-		t.Errorf("osFromNTLM=%q", osFromNTLM(info.OSVersion))
+	if got := osFromNTLM(info.OSVersion); got != "Windows Server 2019 / Windows 10 1809" {
+		t.Errorf("osFromNTLM=%q", got)
 	}
 }
 

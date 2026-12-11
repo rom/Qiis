@@ -88,7 +88,9 @@ field, yielding a precise Windows build (e.g. `10.0.17763` → Windows Server
 
 - **Headers** — `Server` (IIS version, Kestrel, Microsoft-HTTPAPI), `X-Powered-By`
   (ASP.NET, ARR, OWIN), `X-AspNet-Version`, `X-AspNetMvc-Version`,
-  `X-SourceFiles`, `MS-Author-Via`/`DAV`, `WWW-Authenticate` (NTLM/Negotiate).
+  `X-SourceFiles`, `MS-Author-Via`/`DAV`, `WWW-Authenticate` (NTLM/Negotiate),
+  `Content-Location` (IIS default document), and the `charset=us-ascii` error
+  content type (http.sys).
 - **Cookies** — `ASP.NET_SessionId`, `.ASPXAUTH`, `.ASPXANONYMOUS`,
   `__RequestVerificationToken`, `.AspNetCore.*`, `ASPSESSIONID*` (classic ASP).
 - **Body / error pages** — `__VIEWSTATE`/`__EVENTVALIDATION`, the ASP.NET
@@ -98,7 +100,9 @@ field, yielding a precise Windows build (e.g. `10.0.17763` → Windows Server
   header and the classic IIS verb set), a guaranteed-404 error-page harvest, the
   cookieless-session path test (`/(S(token))/` vs a control directory), a
   double-escape (`%252e`) and `/bin/` probe, over-long URL/query probes that trip
-  Request Filtering, and read-only probes of `iisstart.htm`, `welcome.png`,
+  Request Filtering, a `.aspx`/`.asp` handler-mapping differential (a mapped
+  extension behaves unlike an unmapped one), and read-only probes of
+  `iisstart.htm`, `welcome.png`,
   `/aspnet_client/`, `trace.axd`, `elmah.axd`, `WebResource.axd`,
   `ScriptResource.axd`, `default.aspx`, `_vti_bin`. All probes are read-only
   GET/HEAD/OPTIONS; none sends an exploit payload. Toggle with
@@ -110,9 +114,19 @@ field, yielding a precise Windows build (e.g. `10.0.17763` → Windows Server
 - **IIS → Windows**: 6.0→2003, 7.0→2008/Vista, 7.5→2008 R2/7, 8.0→2012/8,
   8.5→2012 R2/8.1, 10.0→2016/2019/2022/2025 or Win 10/11 (ambiguous; candidates
   listed).
-- **ASP.NET → .NET**: `1.1.4322`→1.1, `2.0.50727`→2.0/3.0/3.5,
-  `4.0.30319`→4.x (all 4.x report the same string; the branch cannot be narrowed
-  from the header alone).
+- **Windows build → IIS** (reverse, when the banner is stripped): a decoded NTLM
+  OS build pins the IIS version (`iisForWindows`), since each Windows release
+  ships exactly one IIS major.minor. The banner and the NTLM-implied version are
+  cross-checked, and a mismatch is flagged as a possible spoof.
+- **NTLM build → Windows release**: the type-2 OS version field is resolved to
+  the exact feature update (`10.0.19045`→Win 10 22H2, `10.0.20348`→Server 2022,
+  `10.0.26100`→Server 2025 / Win 11 24H2, …) and overrides the ambiguous
+  IIS→Windows guess.
+- **ASP.NET → .NET**: `1.1.4322`→1.1, `2.0.50727`→2.0/3.0/3.5, `4.0.30319`→4.x
+  from the `X-AspNet-Version` header (all 4.x report the same string). The
+  precise ASP.NET servicing build disclosed on the error page
+  (`ASP.NET Version:4.8.4515.0`) is mapped to the exact Framework release
+  (`preciseDotNetForASPNetBuild`: 4.6/4.6.1/4.6.2/4.7/4.7.1/4.7.2/4.8/4.8.1).
 
 ## Vulnerability correlation
 

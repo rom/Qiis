@@ -94,8 +94,9 @@ func finalize(r *Result, ev *evset, feats Features) {
 		r.IsIIS = true
 	}
 
-	// OS inference from IIS version.
-	if r.IISVersion != "" {
+	// OS inference from IIS version — but never clobber a precise OS already
+	// pinned by an NTLM decode (which also sets r.OS and clears candidates).
+	if r.IISVersion != "" && r.OS == "" {
 		primary, cands := osForIIS(r.IISVersion)
 		r.OS = primary
 		r.OSCandidates = cands

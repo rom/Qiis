@@ -175,6 +175,18 @@ func analyzeHeaders(resp *probe.Response, ev *evset, r *Result, probePath string
 		}
 	}
 
+	// IIS serves a directory's default document and echoes its name in a
+	// Content-Location header (e.g. "http://host/Default.htm"). Few other
+	// servers emit Content-Location for default documents, and the Windows
+	// default-document names (Default.htm/.asp/.aspx, iisstart.htm) are
+	// distinctive.
+	if cl := h.Get("Content-Location"); cl != "" && reDefaultDoc.MatchString(cl) {
+		ev.add(Evidence{Signal: "content-location-default", Source: "header", Where: "Content-Location",
+			Detail: "Content-Location names an IIS default document", Data: snippet(cl, 60),
+			Tier: TierLikely, Weight: 15, Probe: probePath})
+		r.IsIIS = true
+	}
+
 	// http.sys kernel error pages and IIS default static error pages use the
 	// content type "text/html; charset=us-ascii". nginx emits no charset or
 	// utf-8, Apache iso-8859-1, Kestrel utf-8 — so a us-ascii charset is a
@@ -195,6 +207,10 @@ func analyzeHeaders(resp *probe.Response, ev *evset, r *Result, probePath string
 // reIISETag matches the IIS static-file ETag format: an optionally weak,
 // quoted value of hex, a colon, then hex (usually ":0").
 var reIISETag = regexp.MustCompile(`^(W/)?"[0-9a-fA-F]{6,}:[0-9a-fA-F]+"$`)
+
+// reDefaultDoc matches the classic Windows/IIS default-document file names when
+// echoed in a Content-Location header.
+var reDefaultDoc = regexp.MustCompile(`(?i)/(Default\.(htm|html|asp|aspx)|iisstart\.htm|index\.(htm|html))(\?|$)`)
 
 // ---- Cookie signals -------------------------------------------------------
 
@@ -312,9 +328,20 @@ func analyzeBody(resp *probe.Response, ev *evset, r *Result, probePath string) {
 		r.ASPNet = true
 		r.ASPNetKind = "framework"
 	}
-	if m := reASPNetVerB.FindStringSubmatch(body); len(m) == 2 && r.ASPNetVer == "" {
-		r.ASPNetVer = m[1]
+	if m := reASPNetVerB.FindStringSubmatch(body); len(m) == 2 {
+		if r.ASPNetVer == "" {
+			r.ASPNetVer = m[1]
+		}
 		r.ASPNet = true
+		r.ASPNetKind = "framework"
+		// The precise ASP.NET servicing build pins the .NET Framework release
+		// (e.g. 4.8.4515.0 → 4.8) that the X-AspNet-Version header hides.
+		if p := preciseDotNetForASPNetBuild(m[1]); p != "" {
+			r.DotNetVer = p
+			ev.add(Evidence{Signal: "aspnet-build-body", Source: "error-page", Where: "body",
+				Detail: "Precise ASP.NET build pins the .NET Framework release", Data: m[1] + " → " + p,
+				Tier: TierConfirmed, Weight: 50, Probe: probePath})
+		}
 	}
 	if m := reIISTitle.FindStringSubmatch(body); len(m) >= 2 {
 		ev.add(Evidence{Signal: "iis-default-page", Source: "body", Where: "<title>",

@@ -59,7 +59,7 @@ type Options struct {
 
 func (o *Options) withDefaults() {
 	if o.Mode == "" {
-		o.Mode = ModeDetect
+		o.Mode = ModeDeep
 	}
 	if o.TLS == "" {
 		o.TLS = "auto"

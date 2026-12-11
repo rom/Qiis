@@ -3,6 +3,8 @@ package iis
 import (
 	"context"
 	"strings"
+
+	"github.com/rom/qiis/internal/probe"
 )
 
 // behaviorProbe issues read-only requests that trigger behaviour distinctive of
@@ -63,4 +65,58 @@ func behaviorProbe(ctx context.Context, base string, f Fetcher, ev *evset, r *Re
 		analyzeHeaders(resp, ev, r, "long-query probe")
 		analyzeBody(resp, ev, r, "long-query probe")
 	}
+
+	// --- Handler-mapping probe: .aspx / .asp extensions ---
+	// A nonexistent ".aspx" is routed to the ASP.NET handler on IIS and comes
+	// back with ASP.NET headers or a .NET error page even when the Server banner
+	// is stripped; a control request for an unmapped extension is served as a
+	// plain static 404. A status or header difference between them proves a
+	// Windows handler mapping. The analyzers also harvest any ASP.NET version
+	// leaked by the handler.
+	n := nonce()
+	ctrl, cerr2 := f.Get(ctx, base+"/qiis"+n+".qxz")
+	aspx, aerr := f.Get(ctx, base+"/qiis"+n+".aspx")
+	if aerr == nil && aspx != nil {
+		analyzeHeaders(aspx, ev, r, ".aspx probe")
+		analyzeBody(aspx, ev, r, ".aspx probe")
+		aspnetHandled := aspx.GetHeader("X-AspNet-Version") != "" ||
+			strings.Contains(strings.ToLower(aspx.GetHeader("X-Powered-By")), "asp.net") ||
+			reYSOD.MatchString(aspx.BodyString())
+		differs := cerr2 == nil && ctrl != nil && ctrl.StatusCode != aspx.StatusCode
+		if aspnetHandled || differs {
+			ev.add(Evidence{
+				Signal: "aspx-ext-mapped", Source: "behavior", Where: ".aspx",
+				Detail: "The .aspx extension is mapped to the ASP.NET handler (Windows/IIS)",
+				Data:   ctrlStatus(ctrl) + " (.qxz) vs " + aspx.Status + " (.aspx)",
+				Tier:   TierStrong, Weight: 40, Probe: ".aspx probe",
+			})
+			r.IsIIS = true
+			r.ASPNet = true
+			if r.ASPNetKind == "" || r.ASPNetKind == "unknown" {
+				r.ASPNetKind = "framework"
+			}
+		}
+	}
+	// Classic ASP (.asp) mapping — implies IIS, and classic ASP specifically.
+	if resp, err := f.Get(ctx, base+"/qiis"+n+".asp"); err == nil && resp != nil {
+		analyzeHeaders(resp, ev, r, ".asp probe")
+		analyzeBody(resp, ev, r, ".asp probe")
+		if ctrl != nil && cerr2 == nil && resp.StatusCode != ctrl.StatusCode &&
+			resp.GetHeader("X-AspNet-Version") == "" {
+			ev.add(Evidence{
+				Signal: "asp-ext-mapped", Source: "behavior", Where: ".asp",
+				Detail: "The .asp extension is handled differently from a static file (classic ASP on IIS)",
+				Data:   ctrlStatus(ctrl) + " (.qxz) vs " + resp.Status + " (.asp)",
+				Tier:   TierLikely, Weight: 25, Probe: ".asp probe",
+			})
+			r.IsIIS = true
+		}
+	}
+}
+
+func ctrlStatus(r *probe.Response) string {
+	if r == nil {
+		return "no-response"
+	}
+	return r.Status
 }

@@ -87,7 +87,7 @@ type flags struct {
 
 func newFlags() *flags {
 	return &flags{
-		mode:        "detect",
+		mode:        "deep",
 		tls:         "auto",
 		format:      report.FormatText,
 		concurrency: 50,
@@ -470,7 +470,7 @@ TARGETS
   host:8080                   host with port      *.example.com      wildcard (needs enumeration)
 
 SCOPE & DEPTH
-  --mode detect|deep          detection only, or add read-only active probes (default detect)
+  --mode deep|detect          add read-only active probes (default), or passive detection only
   --ports SPEC                ports or named set (web, iis, all-web); default common web ports
   --tls auto|on|off           scheme selection per port (default auto)
   --follow                    follow HTTP redirects

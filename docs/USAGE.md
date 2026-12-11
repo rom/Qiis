@@ -28,7 +28,7 @@ Targets may also come from `--targets-file FILE` / `-iL FILE` (one per line,
 ### Scope & depth
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--mode detect\|deep` | `detect` | detection only, or add read-only active probes |
+| `--mode deep\|detect` | `deep` | read-only active probes (default), or passive detection only |
 | `--ports SPEC` | common web ports | ports or named set (`web`, `iis`, `all-web`) |
 | `--tls auto\|on\|off` | `auto` | scheme selection per port |
 | `--follow` | off | follow HTTP redirects |
@@ -100,6 +100,11 @@ CISA-KEV hits, and the scan rate. It is shown by default and suppressed by
 | `--listen ADDR` | listen address `host:port` (default `127.0.0.1:8088`) |
 | `--web-port`, `--port N` | port for the web GUI (host defaults to `127.0.0.1`) |
 | `--web-auth user:pass` | require HTTP Basic auth for the GUI |
+
+The GUI has in-browser settings for the scan **mode** (deep by default),
+**behaviour probes**, vulnerability checks and app detection (all persisted to
+`localStorage`), and a **theme** picker: Dark, Light, Spring, Autumn, Sky,
+Garden, Green console and Amber console.
 
 ### Misc
 | Flag | Meaning |

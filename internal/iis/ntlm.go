@@ -109,6 +109,20 @@ func recordNTLM(info ntlmInfo, ev *evset, r *Result, probePath string) {
 			r.OS = name + " (NTLM " + info.OSVersion + ")"
 			r.OSCandidates = nil
 		}
+		// Each Windows release ships exactly one IIS version, so a decoded OS
+		// build pins the IIS version even when the Server banner was stripped.
+		if iv := iisForWindows(info.OSVersion); iv != "" {
+			if r.IISVersion == "" {
+				r.IISVersion = iv
+				ev.add(Evidence{
+					Signal: "iis-version-ntlm", Source: "behavior", Where: probePath,
+					Detail: "IIS version inferred from the NTLM-disclosed Windows build",
+					Data:   info.OSVersion + " → IIS " + iv, Tier: TierConfirmed, Weight: 60, Probe: probePath,
+				})
+			} else if r.IISVersion != iv {
+				r.addNote("Server banner IIS/" + r.IISVersion + " disagrees with NTLM-implied IIS/" + iv + " (banner may be spoofed)")
+			}
+		}
 	}
 	if info.NetBIOSComputer != "" || info.NetBIOSDomain != "" {
 		r.addModule(Module{
@@ -194,20 +208,48 @@ func osFromNTLM(ver string) string {
 	// Windows 10/11 and Server 2016+ share 10.0.<build>.
 	if strings.HasPrefix(ver, "10.0.") {
 		switch ver {
+		case "10.0.10240":
+			return "Windows 10 1507"
+		case "10.0.10586":
+			return "Windows 10 1511"
 		case "10.0.14393":
-			return "Windows Server 2016"
+			return "Windows Server 2016 / Windows 10 1607"
+		case "10.0.15063":
+			return "Windows 10 1703"
+		case "10.0.16299":
+			return "Windows Server 1709 / Windows 10 1709"
+		case "10.0.17134":
+			return "Windows Server 1803 / Windows 10 1803"
 		case "10.0.17763":
-			return "Windows Server 2019"
+			return "Windows Server 2019 / Windows 10 1809"
+		case "10.0.18362":
+			return "Windows 10 1903"
+		case "10.0.18363":
+			return "Windows Server 1909 / Windows 10 1909"
+		case "10.0.19041":
+			return "Windows Server 2004 / Windows 10 2004"
+		case "10.0.19042":
+			return "Windows 10 20H2"
+		case "10.0.19043":
+			return "Windows 10 21H1"
+		case "10.0.19044":
+			return "Windows 10 21H2"
+		case "10.0.19045":
+			return "Windows 10 22H2"
 		case "10.0.20348":
-			return "Windows Server 2022"
+			return "Windows Server 2022 (21H2)"
+		case "10.0.22000":
+			return "Windows 11 21H2"
+		case "10.0.22621":
+			return "Windows 11 22H2"
+		case "10.0.22631":
+			return "Windows 11 23H2"
 		case "10.0.25398":
 			return "Windows Server 23H2"
 		case "10.0.26100":
 			return "Windows Server 2025 / Windows 11 24H2"
-		case "10.0.22621", "10.0.22631":
-			return "Windows 11"
-		case "10.0.19041", "10.0.19042", "10.0.19043", "10.0.19044", "10.0.19045":
-			return "Windows 10"
+		case "10.0.26200":
+			return "Windows 11 25H2"
 		}
 		return "Windows 10 / 11 or Server 2016+ (build " + strings.TrimPrefix(ver, "10.0.") + ")"
 	}
