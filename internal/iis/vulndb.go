@@ -2,6 +2,21 @@ package iis
 
 import "sort"
 
+// isSpeculativeBasis reports whether a finding rests only on version inference
+// (no end-to-end observed anchor). Such leads are suppressed behind a front
+// layer, where the observed version may be the edge's rather than the origin's.
+func isSpeculativeBasis(basis string) bool {
+	switch basis {
+	case "version-correlation":
+		return true
+	default:
+		// "config+version", "app+version-correlation", "behavior", "tls",
+		// "header", "front-layer-fingerprint", "config" all rest on something
+		// observed end-to-end and are kept.
+		return false
+	}
+}
+
 // severityRank orders severities for sorting (higher = more severe).
 func severityRank(s string) int {
 	switch s {
@@ -39,12 +54,24 @@ func correlate(r *Result) {
 	entries = append(entries, extraEntries...)
 
 	seen := map[string]bool{}
+	suppressed := 0
 	for _, e := range entries {
 		if e.Applies == nil {
 			continue
 		}
 		matched, basis, conf, reasons := e.Applies(r)
 		if !matched || seen[e.ID] {
+			continue
+		}
+		// False-positive reduction: behind a front layer (CDN/WAF/proxy) the
+		// version banners we see usually belong to the edge, not the origin, so
+		// a pure version-correlation lead is unreliable. Keep findings anchored
+		// on something we actually observed end-to-end — exposed config, live
+		// behaviour, the hosted application, TLS facts, or a header — and drop
+		// the speculative version-only ones.
+		if r.Concealed && isSpeculativeBasis(basis) {
+			suppressed++
+			seen[e.ID] = true
 			continue
 		}
 		seen[e.ID] = true
@@ -64,6 +91,10 @@ func correlate(r *Result) {
 			Remediation: e.Remediation,
 			Notes:       e.Notes,
 		})
+	}
+	if suppressed > 0 {
+		r.addNote("A front layer was detected; " + itoa(suppressed) +
+			" version-correlation vulnerability lead(s) were withheld as unreliable (the version seen may be the edge's, not the origin's). Re-scan with direct origin access to evaluate them.")
 	}
 
 	sort.SliceStable(r.Vulns, func(i, j int) bool {

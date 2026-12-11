@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +36,14 @@ func NewServer(base scanner.Options, auth string) *Server {
 	return &Server{base: base, auth: auth, hist: &history{}}
 }
 
+// SetHistoryFile enables disk persistence of scan history at path and loads any
+// existing history from it. Call before serving. A missing file is fine; a
+// corrupt file returns an error.
+func (s *Server) SetHistoryFile(path string) error {
+	s.hist.file = path
+	return s.hist.load()
+}
+
 // Handler returns the HTTP handler (mux).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -47,16 +57,19 @@ func (s *Server) Handler() http.Handler {
 }
 
 // history is a bounded, concurrency-safe ring of completed scans (newest last).
+// When file is non-empty, the ring is persisted to disk after every change so
+// it survives server restarts.
 type history struct {
 	mu      sync.Mutex
 	entries []*histEntry
 	nextID  int
+	file    string // persistence path ("" = memory only)
 }
 
 type histEntry struct {
 	ID     string              `json:"id"`
 	At     time.Time           `json:"at"`
-	Result *scanner.ScanResult `json:"-"`
+	Result *scanner.ScanResult `json:"result"`
 }
 
 // histSummary is the lightweight view returned by the list endpoint.
@@ -80,6 +93,7 @@ func (h *history) add(res *scanner.ScanResult) {
 	if len(h.entries) > maxHistory {
 		h.entries = h.entries[len(h.entries)-maxHistory:]
 	}
+	h.persistLocked()
 }
 
 // list returns summaries, newest first.
@@ -115,6 +129,62 @@ func (h *history) clear() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.entries = nil
+	h.persistLocked()
+}
+
+// persistLocked writes the current entries to h.file atomically. The caller
+// must hold h.mu. A nil file or a write error is non-fatal (history stays in
+// memory); the error is returned for logging by the caller where it matters.
+func (h *history) persistLocked() {
+	if h.file == "" {
+		return
+	}
+	data, err := json.MarshalIndent(h.entries, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := h.file + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, h.file)
+}
+
+// load reads persisted history from h.file, if it exists, trims to the cap, and
+// sets nextID past the highest stored id. A missing file is not an error.
+func (h *history) load() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.file == "" {
+		return nil
+	}
+	data, err := os.ReadFile(h.file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var entries []*histEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return fmt.Errorf("history file %s: %w", h.file, err)
+	}
+	// Drop any malformed entries and find the highest numeric id.
+	clean := entries[:0]
+	for _, e := range entries {
+		if e == nil || e.Result == nil {
+			continue
+		}
+		clean = append(clean, e)
+		if n, err := strconv.Atoi(e.ID); err == nil && n > h.nextID {
+			h.nextID = n
+		}
+	}
+	if len(clean) > maxHistory {
+		clean = clean[len(clean)-maxHistory:]
+	}
+	h.entries = clean
+	return nil
 }
 
 func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {

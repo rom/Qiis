@@ -1,5 +1,7 @@
 package iis
 
+import "strings"
+
 // This file greatly expands the built-in catalogue with additional
 // IIS / ASP.NET / .NET / HTTP.sys weaknesses, IIS-hosted application CVEs
 // (Microsoft Exchange, SharePoint), TLS/transport weaknesses, dangerous HTTP
@@ -28,13 +30,12 @@ var extraCatalog = []CatalogEntry{
 		Remediation: "Apply the October 2023 updates; enforce HTTP/2 stream/reset rate limits.",
 		Exploited:   true, KEV: true,
 		Applies: func(r *Result) (bool, string, string, []string) {
-			if r.IsIIS || r.KestrelFront {
-				basis := "version-correlation"
-				rs := reasons("HTTP/2-capable Microsoft stack detected")
-				if r.Proto == "HTTP/2.0" {
-					rs = append(rs, "service negotiated HTTP/2 on this probe")
-				}
-				return true, basis, "possible", rs
+			// Only a lead when HTTP/2 was actually negotiated: the Rapid Reset
+			// surface is HTTP/2-specific, so flagging an HTTP/1.1-only service
+			// would be a false positive.
+			if (r.IsIIS || r.KestrelFront) && strings.HasPrefix(r.Proto, "HTTP/2") {
+				return true, "behavior", "possible",
+					reasons("Service negotiated HTTP/2 on a Microsoft stack — exposes the Rapid Reset surface")
 			}
 			return false, "", "", nil
 		},

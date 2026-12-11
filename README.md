@@ -32,7 +32,8 @@ based, additive, auditable detection.
   with `Date` last, unlike Apache/nginx which send `Date` first) captured over a
   dedicated HTTP/1.1 connection, the **`.aspx`/`.asp` handler-mapping**
   differential (a mapped extension behaves unlike a static file), the
-  **`Content-Location`** default-document header, default start
+  **`Content-Location`** default-document header, the **`ARRAffinity`** cookie
+  (ARR / Azure App Service in front of IIS), default start
   pages/assets, `X-SourceFiles`, WebDAV/FrontPage headers, classic-ASP and
   ASP.NET cookies, `__VIEWSTATE`, Yellow-Screen-of-Death pages, read-only active
   probes of well-known handlers (`*.axd`, `/aspnet_client/`, `default.aspx`, …),
@@ -48,7 +49,10 @@ based, additive, auditable detection.
   (e.g. build `10.0.19045` → Windows 10 22H2, `10.0.20348` → Server 2022) from
   the NTLM OS field; and pins the precise **.NET Framework** release (4.6/4.7/4.8…)
   from the ASP.NET build string on the error page, not just the ambiguous
-  `X-AspNet-Version` header.
+  `X-AspNet-Version` header. Transport facts narrow it further: a direct
+  **HTTP/2** response implies **IIS 10 / Server 2016+**, and a **TLS 1.3**
+  handshake implies **Windows Server 2022 / 11+** (Schannel) — both gated to
+  non-fronted origins.
 - **Module & extension discovery** — ASP.NET (Framework/Core/MVC/AJAX/WebForms),
   WebDAV, ARR, OWIN, Windows Authentication, Forms Authentication, FrontPage,
   directory browsing, exposed `trace.axd` / `elmah.axd`, and more.
@@ -62,6 +66,12 @@ based, additive, auditable detection.
   (featured 2026 CVEs, classic HTTP.sys / WebDAV / ASP.NET flaws, Exchange and
   SharePoint RCE chains, TLS weaknesses, dangerous HTTP methods, and
   configuration exposures) plus external feeds (`qiis-vuln-feed/1` or OSV).
+- **Low false positives** — findings are LEADS, never confirmed exploitation,
+  and every match says what it rests on (`match_basis`) with a confidence.
+  Framework-only CVEs never match ASP.NET Core; HTTP/2-specific CVEs
+  (e.g. Rapid Reset) only match when HTTP/2 was actually negotiated; and behind
+  a front layer the unreliable **version-correlation leads are withheld** (the
+  version seen may be the edge's, not the origin's) with a note explaining why.
 - **Live progress** — a stderr progress line shows addresses scanned vs. total
   with running IIS/ASP.NET/finding counts; toggle with `--no-progress`.
 - **Feature toggles** — turn individual aspects of the check on/off
@@ -127,8 +137,8 @@ qiis --mode deep --fail-on kev https://intranet.example.com
 # Browser GUI + JSON API on http://127.0.0.1:8088/
 # In-browser settings for mode (deep by default), behaviour probes and theme
 # (Dark, Light, Spring, Autumn, Sky, Garden, Green console, Amber console),
-# plus a History tab of prior scans.
-qiis --web
+# plus a History tab of prior scans (add --history-file PATH to persist it).
+qiis --web --history-file ./qiis-history.json
 ```
 
 ## How detection works

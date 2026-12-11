@@ -127,6 +127,49 @@ func thirdField(v string) int {
 	return n
 }
 
+// inferVersionFromTransport refines the IIS version and host OS from transport
+// facts, for a service already judged to be IIS and not behind a front layer:
+//
+//   - HTTP/2: IIS gained HTTP/2 support in IIS 10.0 (Windows Server 2016 /
+//     Windows 10). A direct HTTP/2 response therefore pins IIS 10.0 and
+//     Windows Server 2016 or later.
+//   - TLS 1.3: Schannel (the Windows TLS stack http.sys uses) gained TLS 1.3 in
+//     Windows Server 2022 / Windows 11. A TLS 1.3 handshake to the origin
+//     narrows the host to those releases.
+func inferVersionFromTransport(r *Result, ev *evset) {
+	http2 := strings.HasPrefix(r.Proto, "HTTP/2")
+	if http2 {
+		if r.IISVersion == "" {
+			r.IISVersion = "10.0"
+			ev.add(Evidence{
+				Signal: "http2-iis10", Source: "behavior", Where: "ALPN/Proto",
+				Detail: "HTTP/2 negotiated — IIS 10.0 or later (HTTP/2 shipped in IIS 10 / Server 2016)",
+				Data:   r.Proto, Tier: TierStrong, Weight: 0,
+			})
+		} else if cmpVersion(r.IISVersion, "10.0") < 0 {
+			r.addNote("HTTP/2 negotiated but banner claims IIS/" + r.IISVersion +
+				" (< 10.0, which cannot speak HTTP/2 directly) — banner may be spoofed or a proxy is involved")
+		}
+	}
+
+	if r.TLSVersion == "TLS 1.3" {
+		narrowed := []string{"Windows Server 2022", "Windows Server 2025", "Windows 11"}
+		// Only narrow when the current OS guess is the ambiguous IIS-10 set or
+		// unknown; never override a precise NTLM-pinned OS.
+		if r.OS == "" || len(r.OSCandidates) > len(narrowed) {
+			r.OSCandidates = narrowed
+			if r.OS == "" || strings.Contains(r.OS, "/") {
+				r.OS = "Windows Server 2022/2025 or Windows 11"
+			}
+		}
+		ev.add(Evidence{
+			Signal: "tls13-schannel", Source: "tls", Where: "TLS version",
+			Detail: "TLS 1.3 via Schannel — Windows Server 2022 / Windows 11 or later",
+			Data:   r.TLSVersion, Tier: TierLikely, Weight: 0,
+		})
+	}
+}
+
 // iisForWindows maps a Windows release/build (as revealed by an NTLM type-2 OS
 // version field, e.g. "10.0.17763", or a resolved OS name) to the bundled IIS
 // version. Each Windows release ships exactly one IIS major.minor, so a decoded

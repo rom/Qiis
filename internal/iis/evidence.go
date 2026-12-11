@@ -165,6 +165,9 @@ var iisSignalWeight = map[string]int{
 	"aspnet-build-body":        25, // precise ASP.NET build on the error page
 	"iis-version-ntlm":         60, // IIS version inferred from NTLM-disclosed build
 	"iis-header-order":         35, // response header wire-order matches IIS
+	"arr-affinity-cookie":      30, // ARRAffinity cookie (ARR/Azure in front of IIS)
+	"http2-iis10":              0,  // protocol-based version inference, not a verdict signal
+	"tls13-schannel":           0,  // OS-narrowing inference, not a verdict signal
 	// IIS-hosted applications (Windows-only products).
 	"exchange-owa-version": 45,
 	"exchange-feserver":    35,

@@ -33,3 +33,4 @@ fail-on: kev
 listen: 127.0.0.1:8088
 # web-port: 8088          # just the port (host defaults to 127.0.0.1)
 # web-auth: admin:changeme
+# history-file: ./qiis-history.json  # persist web scan history across restarts

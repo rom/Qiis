@@ -60,6 +60,57 @@ func TestHistoryCap(t *testing.T) {
 	}
 }
 
+func TestHistoryPersistence(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/hist.json"
+
+	h1 := &history{file: path}
+	if err := h1.load(); err != nil {
+		t.Fatalf("load empty: %v", err)
+	}
+	h1.add(fakeResult("deep", []string{"a.example"}, 2))
+	h1.add(fakeResult("detect", []string{"b.example"}, 0))
+
+	// A fresh history pointed at the same file must see both, newest first,
+	// and continue ids without collision.
+	h2 := &history{file: path}
+	if err := h2.load(); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	list := h2.list()
+	if len(list) != 2 {
+		t.Fatalf("loaded %d entries want 2", len(list))
+	}
+	if list[0].Targets[0] != "b.example" || list[0].Summary.IISServices != 0 {
+		t.Fatalf("newest wrong: %+v", list[0])
+	}
+	if r := h2.get(list[1].ID); r == nil || r.Summary.IISServices != 2 {
+		t.Fatalf("get oldest: %+v", r)
+	}
+	h2.add(fakeResult("deep", []string{"c.example"}, 1))
+	if ids := map[string]bool{}; func() bool {
+		for _, e := range h2.list() {
+			if ids[e.ID] {
+				return true
+			}
+			ids[e.ID] = true
+		}
+		return false
+	}() {
+		t.Fatal("duplicate ids after reload+add")
+	}
+
+	// Clear persists an empty file.
+	h2.clear()
+	h3 := &history{file: path}
+	if err := h3.load(); err != nil {
+		t.Fatal(err)
+	}
+	if len(h3.list()) != 0 {
+		t.Fatal("cleared history should persist as empty")
+	}
+}
+
 func TestHistoryHandlers(t *testing.T) {
 	s := NewServer(scanner.Options{}, "")
 	s.hist.add(fakeResult("deep", []string{"example.com"}, 3))

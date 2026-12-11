@@ -100,6 +100,7 @@ CISA-KEV hits, and the scan rate. It is shown by default and suppressed by
 | `--listen ADDR` | listen address `host:port` (default `127.0.0.1:8088`) |
 | `--web-port`, `--port N` | port for the web GUI (host defaults to `127.0.0.1`) |
 | `--web-auth user:pass` | require HTTP Basic auth for the GUI |
+| `--history-file PATH` | persist web scan history to PATH (survives restarts) |
 
 The GUI has in-browser settings for the scan **mode** (deep by default),
 **behaviour probes**, vulnerability checks and app detection (all persisted to
@@ -110,7 +111,9 @@ A **History** tab lists prior scans run against this server instance (newest
 first, with mode, targets and IIS/finding/KEV counts); selecting one re-renders
 its full results. History is kept in memory (the most recent `50` scans) and is
 exposed by the API: `GET /api/history`, `GET /api/history/item?id=N`, and
-`POST /api/history/clear`.
+`POST /api/history/clear`. Pass `--history-file PATH` to persist it to disk
+(written atomically after every scan and reloaded on startup) so it survives
+server restarts.
 
 ### Misc
 | Flag | Meaning |

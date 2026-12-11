@@ -65,6 +65,7 @@ type flags struct {
 	listen             string
 	webPort            int
 	webAuth            string
+	historyFile        string
 	userAgent          string
 	completion         string
 	noProgress         bool
@@ -226,6 +227,8 @@ func (f *flags) parse(args []string) error {
 			f.webPort, err = needInt(need)
 		case "web-auth":
 			f.webAuth, err = need()
+		case "history-file":
+			f.historyFile, err = need()
 		case "no-progress":
 			f.noProgress = true
 		case "no-vuln", "no-vulns":
@@ -312,6 +315,7 @@ func (f *flags) applyConfig(c *config.Values) {
 	set("fail-on", func(v string) { f.failOn = v })
 	set("listen", func(v string) { f.listen = v })
 	set("web-auth", func(v string) { f.webAuth = v })
+	set("history-file", func(v string) { f.historyFile = v })
 	if !f.setFlags["web-port"] && !f.setFlags["port"] && (c.Has("web-port") || c.Has("port")) {
 		p := c.Get("web-port")
 		if p == "" {
@@ -451,7 +455,7 @@ _qiis() {
 --format --out --oA --verbose -v --quiet -q --no-color --log --rate --concurrency \
 --per-host-concurrency --jitter --retries --timeout --max-body --header -H --cookie \
 --bearer --basic --vhost --proxy --vuln-feed --fail-on --config --web --listen \
---web-auth --user-agent --completion --version --help"
+--web-auth --history-file --web-port --port --user-agent --completion --version --help"
   COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
 }
 complete -F _qiis qiis
@@ -523,6 +527,7 @@ WEB GUI
   --listen ADDR               listen address host:port (default 127.0.0.1:8088)
   --web-port, --port N        port for the web GUI (host defaults to 127.0.0.1)
   --web-auth user:pass        require HTTP Basic auth for the GUI
+  --history-file PATH         persist web scan history to PATH (survives restarts)
 
 MISC
   --config FILE               load flags from a YAML-subset config file

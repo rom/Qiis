@@ -97,6 +97,13 @@ func finalize(r *Result, ev *evset, feats Features) {
 		r.IsIIS = true
 	}
 
+	// Protocol- and TLS-based version/OS inference. These only refine the
+	// version once IIS is already established, and only when the origin is not
+	// behind a front layer (which could terminate HTTP/2 or TLS itself).
+	if r.IsIIS && !r.Concealed {
+		inferVersionFromTransport(r, ev)
+	}
+
 	// OS inference from IIS version — but never clobber a precise OS already
 	// pinned by an NTLM decode (which also sets r.OS and clears candidates).
 	if r.IISVersion != "" && r.OS == "" {

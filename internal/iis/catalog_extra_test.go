@@ -10,6 +10,58 @@ func correlated(mut func(r *Result)) *Result {
 	return r
 }
 
+func TestRapidResetRequiresHTTP2(t *testing.T) {
+	// HTTP/1.1-only IIS must NOT be flagged for Rapid Reset.
+	r1 := correlated(func(r *Result) { r.IsIIS = true; r.Proto = "HTTP/1.1" })
+	if findingByID(r1, "CVE-2023-44487") != nil {
+		t.Error("Rapid Reset must not fire without HTTP/2")
+	}
+	// HTTP/2 IIS should be flagged.
+	r2 := correlated(func(r *Result) { r.IsIIS = true; r.Proto = "HTTP/2.0" })
+	if findingByID(r2, "CVE-2023-44487") == nil {
+		t.Error("Rapid Reset expected when HTTP/2 negotiated")
+	}
+}
+
+func TestConcealedSuppressesVersionCorrelation(t *testing.T) {
+	r := correlated(func(r *Result) {
+		r.IsIIS = true
+		r.IISVersion = "10.0"
+		r.Concealed = true
+		r.FrontLayer = "Cloudflare"
+		// An end-to-end observed exposure that must survive the filter.
+		r.addModule(Module{Name: "ASP.NET Tracing (trace.axd exposed)"})
+	})
+	// Pure version-correlation leads (e.g. IIS2Bleed, CVE-2026-105519) dropped.
+	if f := findingByID(r, "IIS2Bleed"); f != nil {
+		t.Errorf("version-correlation lead %s should be suppressed behind a front layer", f.ID)
+	}
+	if f := findingByID(r, "CVE-2026-105519"); f != nil {
+		t.Errorf("version-correlation lead %s should be suppressed behind a front layer", f.ID)
+	}
+	// The observed-config finding is kept.
+	if findingByID(r, "QIIS-TRACE-AXD") == nil {
+		t.Error("behavior-basis finding must survive the concealment filter")
+	}
+	// A note should explain the suppression.
+	found := false
+	for _, n := range r.Notes {
+		if containsFold(n, "withheld") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected a note about withheld version-correlation leads")
+	}
+}
+
+func TestNotConcealedKeepsVersionCorrelation(t *testing.T) {
+	r := correlated(func(r *Result) { r.IsIIS = true })
+	if findingByID(r, "IIS2Bleed") == nil || findingByID(r, "CVE-2026-105519") == nil {
+		t.Error("version-correlation leads should appear for a directly-observed IIS")
+	}
+}
+
 func TestExchangeProxyLogon(t *testing.T) {
 	r := Analyze(resp(200, map[string]string{
 		"Server":        "Microsoft-IIS/10.0",

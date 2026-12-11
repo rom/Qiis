@@ -265,6 +265,13 @@ func applyAuthHeaders(opts *scanner.Options, fs *flags) {
 
 func serveWeb(opts scanner.Options, fs *flags, stdout, stderr io.Writer) int {
 	srv := web.NewServer(opts, fs.webAuth)
+	if fs.historyFile != "" {
+		if err := srv.SetHistoryFile(fs.historyFile); err != nil {
+			fmt.Fprintln(stderr, "history file error:", err)
+			return 1
+		}
+		fmt.Fprintf(stderr, "qiis web history persisted to %s\n", fs.historyFile)
+	}
 	addr := fs.webListenAddr()
 	httpSrv := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	fmt.Fprintf(stderr, "qiis web GUI on http://%s/  (Ctrl-C to stop)\n", addr)

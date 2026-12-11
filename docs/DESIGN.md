@@ -145,6 +145,12 @@ header order).
   precise ASP.NET servicing build disclosed on the error page
   (`ASP.NET Version:4.8.4515.0`) is mapped to the exact Framework release
   (`preciseDotNetForASPNetBuild`: 4.6/4.6.1/4.6.2/4.7/4.7.1/4.7.2/4.8/4.8.1).
+- **Transport → version/OS** (`inferVersionFromTransport`, only for a confirmed
+  IIS that is *not* behind a front layer): a direct **HTTP/2** response implies
+  IIS 10.0 / Windows Server 2016+ (HTTP/2 shipped in IIS 10); an HTTP/2 response
+  that contradicts a sub-10 banner is flagged as a possible spoof. A **TLS 1.3**
+  handshake implies Windows Server 2022 / Windows 11+ (Schannel gained TLS 1.3
+  there), narrowing the OS candidates without overriding a precise NTLM pin.
 
 ## Vulnerability correlation
 
@@ -158,6 +164,17 @@ Matches are **leads**, not confirmed exploits. Most rest on version correlation
 observed configuration (e.g. a live `trace.axd`). The `MatchBasis` and
 `Confidence` fields make that explicit, and NemesIIS-class entries carry a note
 that the patch level is not remotely observable.
+
+**False-positive controls.** Predicates are written to match only affected
+products: Framework-only CVEs gate on `isFramework()` (never ASP.NET Core), and
+version-range CVEs gate on the detected IIS version. HTTP/2-specific entries
+(e.g. Rapid Reset, CVE-2023-44487) require HTTP/2 to have actually been
+negotiated rather than firing on any Microsoft stack. Finally, when a front
+layer conceals the origin (`r.Concealed`), `correlate()` withholds findings
+whose basis is a pure `version-correlation` (the banner may be the edge's, not
+the origin's) while keeping those anchored on an end-to-end observation
+(exposed config, live behaviour, the hosted app, TLS, or a header), and records
+a note naming how many leads were withheld.
 
 ### External feeds
 
